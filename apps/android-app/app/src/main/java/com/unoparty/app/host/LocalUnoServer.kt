@@ -110,7 +110,7 @@ class LocalUnoServer(
 
                 // 3. 离线热点扫码传包安装接口（直接流式传输当前已安装的 APK 文件）
                 get("/download") {
-                    val apkFile = File(context.applicationInfo.sourceDir)
+                    val apkFile = File(this@LocalUnoServer.context.applicationInfo.sourceDir)
                     if (!apkFile.exists()) {
                         call.respondText("APK 源文件不存在", status = HttpStatusCode.NotFound)
                         return@get
