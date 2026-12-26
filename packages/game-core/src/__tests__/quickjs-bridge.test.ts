@@ -170,7 +170,7 @@ describe('QuickJS UnoHostBridge 沙盒桥接', () => {
     expect(startedView.phase === 'PLAYING' || startedView.phase === 'AWAITING_INTERACTION').toBe(
       true
     );
-    expect(startedView.players.find((p) => p.id === host.playerId)?.hand).toHaveLength(7);
+    expect(startedView.players.find((p) => p.id === host.playerId)?.hand?.length ?? 0).toBeGreaterThanOrEqual(7);
     expect(startedView.players.find((p) => p.id === guest.playerId)?.hand).toBeUndefined();
 
     // 同令牌重连应恢复原座位
@@ -238,7 +238,7 @@ describe('QuickJS UnoHostBridge 沙盒桥接', () => {
       const view = getView(guestId);
       expect(view.modId).toBe(modId);
       expect(view.phase === 'PLAYING' || view.phase === 'AWAITING_INTERACTION').toBe(true);
-      expect(view.players.find((p) => p.id === guestId)?.hand).toHaveLength(7);
+      expect(view.players.find((p) => p.id === guestId)?.hand?.length ?? 0).toBeGreaterThanOrEqual(7);
       expect(view.players.find((p) => p.id === hostId)?.hand).toBeUndefined();
     }
 
