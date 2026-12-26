@@ -1,0 +1,15 @@
+node_modules/
+dist/
+build/
+.turbo/
+*.log
+.DS_Store
+apps/android-app/.gradle/
+apps/android-app/app/build/
+apps/android-app/local.properties
+
+# 由 pnpm sync:android / GitHub Actions 自动生成的同步产物
+apps/android-app/app/src/main/assets/engine/
+apps/android-app/app/src/main/assets/web-client/
+apps/android-app/app/src/main/assets/manifest.json
+apps/android-app/app/src/main/jniLibs/

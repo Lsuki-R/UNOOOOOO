@@ -1,0 +1,562 @@
+package com.unoparty.app.ui
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import android.os.PowerManager
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import com.unoparty.app.host.UnoHostService
+import com.unoparty.app.net.DiscoveredLanRoom
+import com.unoparty.app.net.LanRoomScanner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+
+/**
+ * 安卓通用 App 首页角色大厅（建房 + 进房二合一）：
+ * - 【创建房间（本机开服）】：一键启动本地 Ktor + QuickJS 服务、可选开启 Cloudflare 公网穿透、展示进房二维码与离线传 APK 二维码、一键进入牌桌。
+ * - 【加入房间】：UDP 局域网/空热点自动搜房卡片列表 + 粘贴远程口令/手动短 IP 直连 + 内置离线扫码器。
+ */
+class MainActivity : AppCompatActivity() {
+
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var hostService: UnoHostService? = null
+    private var bound = false
+    private var lanScanner: LanRoomScanner? = null
+
+    private lateinit var hostStatusText: TextView
+    private lateinit var publicUrlText: TextView
+    private lateinit var qrImageView: ImageView
+    private lateinit var qrCaptionText: TextView
+    private lateinit var startHostBtn: Button
+    private lateinit var enterHostTableBtn: Button
+    private lateinit var copyInviteBtn: Button
+    private lateinit var toggleApkQrBtn: Button
+    private lateinit var stopHostBtn: Button
+    private lateinit var tunnelCheckBox: CheckBox
+    private lateinit var roomNameInput: EditText
+    private lateinit var joinUrlInput: EditText
+    private lateinit var lanRoomsContainer: LinearLayout
+
+    private var showingOfflineApkQr = false
+
+    private val hostStateListener: () -> Unit = {
+        runOnUiThread { refreshHostPanel() }
+    }
+
+    private val serviceConn = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val b = binder as? UnoHostService.LocalBinder ?: return
+            hostService = b.getService().also {
+                it.addStateListener(hostStateListener)
+            }
+            bound = true
+            refreshHostPanel()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            hostService?.removeStateListener(hostStateListener)
+            hostService = null
+            bound = false
+            refreshHostPanel()
+        }
+    }
+
+    private val qrScanLauncher = registerForActivityResult(ScanContract()) { result ->
+        val contents = result.contents?.trim()
+        if (!contents.isNullOrBlank()) {
+            joinUrlInput.setText(contents)
+            openGameTable(normalizeRoomUrl(contents), isLocalHost = false)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requestNotificationPermissionIfNeeded()
+        setContentView(buildLobbyLayout())
+
+        lanScanner = LanRoomScanner(this, uiScope) { rooms ->
+            renderDiscoveredRooms(rooms)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        bindService(Intent(this, UnoHostService::class.java), serviceConn, Context.BIND_AUTO_CREATE)
+        lanScanner?.start()
+    }
+
+    override fun onStop() {
+        lanScanner?.stop()
+        if (bound) {
+            hostService?.removeStateListener(hostStateListener)
+            unbindService(serviceConn)
+            bound = false
+        }
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        uiScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun buildLobbyLayout(): View {
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#0B1120"))
+            isFillViewport = true
+        }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(28), dp(20), dp(32))
+        }
+
+        val title = TextView(this).apply {
+            text = "UNO Party 通用联机端"
+            textSize = 24f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#F8FAFC"))
+        }
+        val subtitle = TextView(this).apply {
+            text = "经典版 · UNO Flip! · 毫不留情版 | 离线热点 & 公网穿透双模直连"
+            textSize = 12f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, dp(4), 0, dp(18))
+        }
+        root.addView(title)
+        root.addView(subtitle)
+
+        // ================== 卡片 1：房主一键建房控制台 ==================
+        val hostCard = createCardContainer("#111C33", "#3B82F6")
+        hostCard.addView(sectionHeader("我是房主：本机一键开服"))
+
+        roomNameInput = createInput("输入房间名称（如：宿舍无情局）").apply {
+            setText("UNO 欢乐派对")
+        }
+        hostCard.addView(roomNameInput)
+
+        tunnelCheckBox = CheckBox(this).apply {
+            text = "同时开启 Cloudflare 公网远程穿透（异地微信链接秒进，无外网聚会请取消勾选）"
+            isChecked = true
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+        }
+        hostCard.addView(tunnelCheckBox)
+
+        val batteryGuideBtn = createSecondaryButton("后台防断连：开启「忽略电池优化」").apply {
+            setOnClickListener { promptIgnoreBatteryOptimizations() }
+        }
+        hostCard.addView(batteryGuideBtn)
+
+        startHostBtn = createPrimaryButton("开始建房", "#2563EB").apply {
+            setOnClickListener { startLocalHostService() }
+        }
+        hostCard.addView(startHostBtn)
+
+        hostStatusText = TextView(this).apply {
+            text = "当前未开服"
+            textSize = 13f
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        hostCard.addView(hostStatusText)
+
+        publicUrlText = TextView(this).apply {
+            text = ""
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#38BDF8"))
+            visibility = View.GONE
+        }
+        hostCard.addView(publicUrlText)
+
+        qrImageView = ImageView(this).apply {
+            visibility = View.GONE
+            adjustViewBounds = true
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        hostCard.addView(qrImageView)
+
+        qrCaptionText = TextView(this).apply {
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#94A3B8"))
+            visibility = View.GONE
+        }
+        hostCard.addView(qrCaptionText)
+
+        enterHostTableBtn = createPrimaryButton("进入牌桌（房主上桌）", "#16A34A").apply {
+            visibility = View.GONE
+            setOnClickListener {
+                val port = hostService?.currentPort ?: 8080
+                openGameTable("http://127.0.0.1:$port", isLocalHost = true)
+            }
+        }
+        hostCard.addView(enterHostTableBtn)
+
+        copyInviteBtn = createSecondaryButton("一键复制房间邀请链接").apply {
+            visibility = View.GONE
+            setOnClickListener { copyCurrentInviteUrl() }
+        }
+        hostCard.addView(copyInviteBtn)
+
+        toggleApkQrBtn = createSecondaryButton("切换「离线热点传 APK 安装包」二维码").apply {
+            visibility = View.GONE
+            setOnClickListener {
+                showingOfflineApkQr = !showingOfflineApkQr
+                refreshHostPanel()
+            }
+        }
+        hostCard.addView(toggleApkQrBtn)
+
+        stopHostBtn = createPrimaryButton("关闭房间并停止后台服务", "#DC2626").apply {
+            visibility = View.GONE
+            setOnClickListener {
+                hostService?.shutdownHostCompletely()
+                showingOfflineApkQr = false
+            }
+        }
+        hostCard.addView(stopHostBtn)
+
+        root.addView(hostCard)
+
+        // ================== 卡片 2：玩家免扫码搜房 / 口令进房 ==================
+        val joinCard = createCardContainer("#131B2E", "#8B5CF6").apply {
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.topMargin = dp(18)
+            layoutParams = lp
+        }
+        joinCard.addView(sectionHeader("我是玩家：加入附近或远程房间"))
+
+        val lanHint = TextView(this).apply {
+            text = "附近局域网 / 手机热点房间（自动扫描中，点击即入）："
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        joinCard.addView(lanHint)
+
+        lanRoomsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        renderDiscoveredRooms(emptyList())
+        joinCard.addView(lanRoomsContainer)
+
+        joinUrlInput = createInput("粘贴 trycloudflare 公网链接 或 房主IP（如 192.168.43.1:8080）")
+        joinCard.addView(joinUrlInput)
+
+        val pasteAndJoinBtn = createPrimaryButton("连接并加入牌桌", "#7C3AED").apply {
+            setOnClickListener {
+                var raw = joinUrlInput.text?.toString()?.trim().orEmpty()
+                if (raw.isBlank()) {
+                    raw = readClipboardUrlCandidate()
+                    if (raw.isNotBlank()) joinUrlInput.setText(raw)
+                }
+                if (raw.isBlank()) {
+                    Toast.makeText(this@MainActivity, "请先输入或复制房间链接 / IP", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                openGameTable(normalizeRoomUrl(raw), isLocalHost = false)
+            }
+        }
+        joinCard.addView(pasteAndJoinBtn)
+
+        val scanQrBtn = createSecondaryButton("扫一扫房主屏幕二维码进房").apply {
+            setOnClickListener {
+                val opts = ScanOptions().apply {
+                    setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    setPrompt("对准房主屏幕上的局域网或公网房间二维码")
+                    setBeepEnabled(false)
+                    setOrientationLocked(false)
+                }
+                qrScanLauncher.launch(opts)
+            }
+        }
+        joinCard.addView(scanQrBtn)
+
+        root.addView(joinCard)
+        scroll.addView(root)
+        return scroll
+    }
+
+    private fun startLocalHostService() {
+        val name = roomNameInput.text?.toString()?.trim().orEmpty().ifBlank { "UNO 欢乐派对" }
+        val intent = Intent(this, UnoHostService::class.java).apply {
+            action = UnoHostService.ACTION_START_HOST
+            putExtra(UnoHostService.EXTRA_ROOM_NAME, name)
+            putExtra(UnoHostService.EXTRA_ENABLE_TUNNEL, tunnelCheckBox.isChecked)
+            putExtra(UnoHostService.EXTRA_PORT, 8080)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+    }
+
+    private fun refreshHostPanel() {
+        val srv = hostService
+        val active = srv != null && UnoHostService.isRunning
+
+        startHostBtn.visibility = if (active) View.GONE else View.VISIBLE
+        tunnelCheckBox.isEnabled = !active
+        roomNameInput.isEnabled = !active
+
+        enterHostTableBtn.visibility = if (active) View.VISIBLE else View.GONE
+        copyInviteBtn.visibility = if (active) View.VISIBLE else View.GONE
+        toggleApkQrBtn.visibility = if (active) View.VISIBLE else View.GONE
+        stopHostBtn.visibility = if (active) View.VISIBLE else View.GONE
+        qrImageView.visibility = if (active) View.VISIBLE else View.GONE
+        qrCaptionText.visibility = if (active) View.VISIBLE else View.GONE
+
+        if (!active || srv == null) {
+            hostStatusText.text = "当前未开服（平时零后台耗电）"
+            publicUrlText.visibility = View.GONE
+            return
+        }
+
+        hostStatusText.text = "局域网/热点直连: ${srv.lanJoinUrl}\n状态: ${srv.latestLog}"
+        val pub = srv.publicJoinUrl
+        if (!pub.isNullOrBlank()) {
+            publicUrlText.visibility = View.VISIBLE
+            publicUrlText.text = "公网远程链接: $pub"
+        } else {
+            publicUrlText.visibility = View.GONE
+        }
+
+        val targetQrUrl = if (showingOfflineApkQr) {
+            srv.offlineApkDownloadUrl
+        } else {
+            srv.lanJoinUrl
+        }
+        qrImageView.setImageBitmap(QrCodeHelper.generateQrBitmap(targetQrUrl, 460))
+        qrCaptionText.text = if (showingOfflineApkQr) {
+            "【离线传包码】同热点安卓朋友用系统浏览器扫码，即可免流量下载安装本 APK\n($targetQrUrl)"
+        } else {
+            "【免安装进房码】iPhone / 安卓 / 电脑连同一热点或 Wi-Fi 扫码即玩"
+        }
+        toggleApkQrBtn.text = if (showingOfflineApkQr) {
+            "切回「局域网进房」二维码"
+        } else {
+            "切换「离线热点传 APK 安装包」二维码"
+        }
+    }
+
+    private fun renderDiscoveredRooms(rooms: List<DiscoveredLanRoom>) {
+        lanRoomsContainer.removeAllViews()
+        if (rooms.isEmpty()) {
+            val emptyView = TextView(this).apply {
+                text = "暂未发现附近房间（若热点开启了 AP 隔离，可在下方直接输入房主 IP 如 192.168.43.1:8080）"
+                textSize = 12f
+                setTextColor(Color.parseColor("#64748B"))
+                setPadding(dp(8), dp(8), dp(8), dp(12))
+            }
+            lanRoomsContainer.addView(emptyView)
+            return
+        }
+
+        for (room in rooms) {
+            val modLabel = when (room.modId) {
+                "flip" -> "UNO Flip!"
+                "no-mercy" -> "UNO 毫不留情"
+                else -> "UNO 经典版"
+            }
+            val btn = Button(this).apply {
+                isAllCaps = false
+                text = "${room.roomName}  [$modLabel · ${room.playerCount}人]\n${room.httpUrl} (${room.hostPlatform.uppercase()} 房主)"
+                setTextColor(Color.WHITE)
+                textSize = 13f
+                background = roundedBg("#1E293B", "#38BDF8")
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                lp.bottomMargin = dp(8)
+                layoutParams = lp
+                setOnClickListener {
+                    openGameTable(room.httpUrl, isLocalHost = false)
+                }
+            }
+            lanRoomsContainer.addView(btn)
+        }
+    }
+
+    private fun copyCurrentInviteUrl() {
+        val srv = hostService ?: return
+        val url = srv.publicJoinUrl ?: srv.lanJoinUrl
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("UNO Invite", url))
+        Toast.makeText(this, "已复制邀请链接: $url", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun readClipboardUrlCandidate(): String {
+        return try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val text = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty().trim()
+            val urlMatch = Regex("""https?://[^\s]+""").find(text)?.value
+            urlMatch ?: if (text.matches(Regex("""\d+\.\d+\.\d+\.\d+(:\d+)?"""))) text else ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun normalizeRoomUrl(input: String): String {
+        val trimmed = input.trim()
+        val extracted = Regex("""https?://[^\s]+""").find(trimmed)?.value ?: trimmed
+        if (extracted.startsWith("http://") || extracted.startsWith("https://")) {
+            return extracted.trimEnd('/')
+        }
+        val withPort = if (extracted.contains(":")) extracted else "$extracted:8080"
+        return "http://$withPort"
+    }
+
+    private fun openGameTable(roomHttpUrl: String, isLocalHost: Boolean) {
+        val intent = Intent(this, GameWebViewActivity::class.java).apply {
+            putExtra(GameWebViewActivity.EXTRA_ROOM_URL, roomHttpUrl)
+            putExtra(GameWebViewActivity.EXTRA_IS_LOCAL_HOST, isLocalHost)
+        }
+        startActivity(intent)
+    }
+
+    private fun promptIgnoreBatteryOptimizations() {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (pm.isIgnoringBatteryOptimizations(packageName)) {
+            Toast.makeText(this, "已开启后台无限制保活，切微信发链接不会断连", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(this, "请在系统设置中允许本应用后台无限制运行", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    101
+                )
+            }
+        }
+    }
+
+    // ---------- 轻量原生 UI 辅助 ----------
+    private fun createCardContainer(bgHex: String, borderHex: String): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(bgHex, borderHex)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+    }
+
+    private fun sectionHeader(title: String): TextView {
+        return TextView(this).apply {
+            text = title
+            textSize = 16.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#F1F5F9"))
+            setPadding(0, 0, 0, dp(10))
+        }
+    }
+
+    private fun createInput(hintText: String): EditText {
+        return EditText(this).apply {
+            hint = hintText
+            setHintTextColor(Color.parseColor("#64748B"))
+            setTextColor(Color.parseColor("#F8FAFC"))
+            textSize = 13.5f
+            background = roundedBg("#0F172A", "#334155")
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.bottomMargin = dp(8)
+            layoutParams = lp
+        }
+    }
+
+    private fun createPrimaryButton(label: String, colorHex: String): Button {
+        return Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = roundedBg(colorHex, colorHex)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.topMargin = dp(8)
+            layoutParams = lp
+        }
+    }
+
+    private fun createSecondaryButton(label: String): Button {
+        return Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#CBD5E1"))
+            background = roundedBg("#1E293B", "#475569")
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.topMargin = dp(8)
+            layoutParams = lp
+        }
+    }
+
+    private fun roundedBg(fillHex: String, strokeHex: String): GradientDrawable {
+        return GradientDrawable().apply {
+            cornerRadius = dp(14).toFloat()
+            setColor(Color.parseColor(fillHex))
+            setStroke(dp(1), Color.parseColor(strokeHex))
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+}

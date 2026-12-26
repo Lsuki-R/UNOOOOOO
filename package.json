@@ -1,0 +1,25 @@
+{
+  "name": "uno-party-monorepo",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Cross-platform zero-server-cost UNO party game (Classic, Flip, No Mercy & Collab Mods)",
+  "scripts": {
+    "build:core": "pnpm --filter @uno-party/game-core build",
+    "build:web": "pnpm --filter @uno-party/web-client build",
+    "build:host": "pnpm --filter @uno-party/pc-host build",
+    "build": "pnpm build:core && pnpm build:web && pnpm build:host",
+    "sync:android": "node scripts/sync-android-assets.mjs",
+    "build:android-assets": "pnpm build && node scripts/sync-android-assets.mjs",
+    "start": "pnpm build && pnpm --filter @uno-party/pc-host start",
+    "start:tunnel": "pnpm build && pnpm --filter @uno-party/pc-host start:tunnel",
+    "dev:host": "pnpm build:core && pnpm --filter @uno-party/pc-host dev",
+    "dev:web": "pnpm --filter @uno-party/web-client dev",
+    "test": "pnpm --filter @uno-party/game-core test",
+    "typecheck": "pnpm build:core && pnpm --filter @uno-party/game-core typecheck && pnpm --filter @uno-party/pc-host typecheck && pnpm --filter @uno-party/web-client typecheck"
+  },
+  "devDependencies": {
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
