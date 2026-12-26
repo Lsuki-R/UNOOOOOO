@@ -40,14 +40,10 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 安卓本地 Ktor HTTP + WebSocket 权威网关：
- * - 分发内置 web-client 静态资源（供浏览器玩家扫码免安装即玩，以及旧版 APK 增量热加载新联名资源）
- * - 提供 GET /api/manifest、GET /api/host-info、POST /api/host/shutdown
- * - 提供 GET /download（离线裂变传包：直接将本机已安装的 APK 输出供无网热点下的朋友扫码下载安装）
- * - 承载 /ws 权威牌局通道（强制覆写 actorId + 点对点推送 getPlayerView）
- *
- * WebSocket 信封与 apps/pc-host 100% 对齐：
- * 客户端 -> 主机：HELLO / ACTION / HOST_CONTROL / PING
- * 主机 -> 客户端：WELCOME / VIEW_UPDATE / HOST_INFO_UPDATE / ACTION_ERROR / PLAYER_KICKED / ROOM_CLOSED / PONG
+ * - 自动在首选端口（默认 8080..8089）顺延绑定，彻底避免端口占用闪退
+ * - 分发内置 web-client 静态资源（供浏览器玩家扫码免安装即玩，以及旧版 APK 增量热加载）
+ * - 提供 GET /api/manifest、GET /api/host-info、POST /api/host/shutdown、GET /download
+ * - 承载 /ws 权威牌局通道（与 apps/pc-host 消息信封 100% 对齐）
  */
 class LocalUnoServer(
     private val context: Context,
@@ -66,10 +62,14 @@ class LocalUnoServer(
     private val allSessions = Collections.synchronizedSet(LinkedHashSet<DefaultWebSocketServerSession>())
     private val qrSvgCache = ConcurrentHashMap<String, String>()
 
+    @Volatile
+    var activePort: Int = port
+        private set
+
     val localManifestJson: String by lazy {
         try {
             context.assets.open("manifest.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             JSONObject().apply {
                 put("app", "uno-party")
                 put("bundleHash", "android-local")
@@ -80,15 +80,34 @@ class LocalUnoServer(
     val localBundleHash: String by lazy {
         try {
             JSONObject(localManifestJson).optString("bundleHash", "android-local")
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             "android-local"
         }
     }
 
-    fun start() {
-        if (ktorEngine != null) return
+    fun start(): Int {
+        if (ktorEngine != null) return activePort
 
-        val srv = embeddedServer(CIO, port = port, host = "0.0.0.0") {
+        var lastError: Throwable? = null
+        for (candidatePort in port..(port + 9)) {
+            try {
+                val srv = createKtorServer(candidatePort)
+                srv.start(wait = false)
+                ktorEngine = srv
+                activePort = candidatePort
+                return candidatePort
+            } catch (t: Throwable) {
+                lastError = t
+            }
+        }
+        throw IllegalStateException(
+            "本地端口 $port..${port + 9} 均被占用或无法绑定: ${lastError?.message}",
+            lastError
+        )
+    }
+
+    private fun createKtorServer(bindPort: Int): CIOApplicationEngine {
+        return embeddedServer(CIO, port = bindPort, host = "0.0.0.0", watchPaths = emptyList()) {
             install(WebSockets) {
                 pingPeriod = Duration.ofSeconds(15)
                 timeout = Duration.ofSeconds(45)
@@ -96,19 +115,16 @@ class LocalUnoServer(
             }
 
             routing {
-                // 1. 增量热加载资源指纹清单
                 get("/api/manifest") {
                     call.response.header(HttpHeaders.AccessControlAllowOrigin, "*")
                     call.respondText(localManifestJson, ContentType.Application.Json)
                 }
 
-                // 2. 房主连接信息接口（与 pc-host HostNetworkInfo 字段完全一致）
                 get("/api/host-info") {
                     call.response.header(HttpHeaders.AccessControlAllowOrigin, "*")
                     call.respondText(buildHostInfoJson(), ContentType.Application.Json)
                 }
 
-                // 3. 离线热点扫码传包安装接口（直接流式传输当前已安装的 APK 文件）
                 get("/download") {
                     val apkFile = File(this@LocalUnoServer.context.applicationInfo.sourceDir)
                     if (!apkFile.exists()) {
@@ -117,7 +133,7 @@ class LocalUnoServer(
                     }
                     call.response.header(
                         HttpHeaders.ContentDisposition,
-                        "attachment; filename=\"uno-party.apk\""
+                        "attachment; filename="uno-party.apk""
                     )
                     call.response.header(
                         HttpHeaders.ContentType,
@@ -126,16 +142,15 @@ class LocalUnoServer(
                     call.respondFile(apkFile)
                 }
 
-                // 4. 房主网页端一键安全关服接口（兼容 web-client 的 ShutdownRoomButton）
                 post("/api/host/shutdown") {
                     val rawBody = try {
                         call.receiveText()
-                    } catch (_: Exception) {
+                    } catch (_: Throwable) {
                         "{}"
                     }
                     val bodyJson = try {
                         JSONObject(rawBody)
-                    } catch (_: Exception) {
+                    } catch (_: Throwable) {
                         JSONObject()
                     }
                     val token = bodyJson.optString("playerToken", "")
@@ -159,7 +174,6 @@ class LocalUnoServer(
                     }
                 }
 
-                // 5. 权威牌局 WebSocket 通道
                 webSocket("/ws") {
                     allSessions.add(this)
                     try {
@@ -167,27 +181,29 @@ class LocalUnoServer(
                             if (frame !is Frame.Text) continue
                             handleIncomingWsFrame(this, frame.readText())
                         }
-                    } catch (_: Exception) {
+                    } catch (_: Throwable) {
                     } finally {
                         allSessions.remove(this)
                         val disconnectedPid = sessionToPlayerId.remove(this)
                         if (disconnectedPid != null) {
                             val stillOnline = sessionToPlayerId.containsValue(disconnectedPid)
                             if (!stillOnline) {
-                                engine.handleClientPayload(
-                                    JSONObject().apply {
-                                        put("kind", "PRESENCE")
-                                        put("authenticatedPlayerId", disconnectedPid)
-                                        put("connected", false)
-                                    }
-                                )
-                                broadcastPlayerViews()
+                                try {
+                                    engine.handleClientPayload(
+                                        JSONObject().apply {
+                                            put("kind", "PRESENCE")
+                                            put("authenticatedPlayerId", disconnectedPid)
+                                            put("connected", false)
+                                        }
+                                    )
+                                    broadcastPlayerViews()
+                                } catch (_: Throwable) {
+                                }
                             }
                         }
                     }
                 }
 
-                // 6. 托管 assets/web-client 静态前端资源（支持 SPA fallback 到 index.html）
                 get("/{path...}") {
                     val segments = call.parameters.getAll("path").orEmpty()
                     val relPath = segments.joinToString("/").trim('/').ifEmpty { "index.html" }
@@ -195,28 +211,23 @@ class LocalUnoServer(
                 }
             }
         }
-
-        srv.start(wait = false)
-        ktorEngine = srv
     }
 
     private fun qrSvg(content: String): String =
         qrSvgCache.getOrPut(content) { QrCodeHelper.generateQrSvg(content) ?: "" }
 
-    /**
-     * 构造与 packages/game-core protocol.ts HostNetworkInfo 完全一致的 JSON。
-     */
     fun buildHostInfoJson(): String {
         val summary = engine.getRoomSummary()
         val publicUrl = publicUrlProvider()?.takeIf { it.isNotBlank() }
         val tunnelStatus = if (publicUrl != null) "RUNNING" else tunnelStatusProvider()
         val tunnelUrl: Any = publicUrl ?: JSONObject.NULL
         val tunnelQrSvg: Any = publicUrl?.let { qrSvg(it) } ?: JSONObject.NULL
+        val p = activePort
 
         val lanEndpoints = JSONArray()
         val seenUrls = linkedSetOf<String>()
         for (endpoint in NetworkUtils.detectActiveLanEndpoints()) {
-            val url = "http://${endpoint.ipv4}:$port"
+            val url = "http://${endpoint.ipv4}:$p"
             if (!seenUrls.add(url)) continue
             lanEndpoints.put(
                 JSONObject().apply {
@@ -227,7 +238,7 @@ class LocalUnoServer(
             )
         }
         if (lanEndpoints.length() == 0) {
-            val fallbackUrl = "http://127.0.0.1:$port"
+            val fallbackUrl = "http://127.0.0.1:$p"
             lanEndpoints.put(
                 JSONObject().apply {
                     put("label", "本机回环")
@@ -238,7 +249,7 @@ class LocalUnoServer(
         }
 
         val info = JSONObject().apply {
-            put("port", port)
+            put("port", p)
             put("roomId", summary.optString("roomId", ""))
             put("modId", summary.optString("modId", "classic"))
             put("modName", summary.optString("modName", "UNO 经典版"))
@@ -263,7 +274,7 @@ class LocalUnoServer(
     ) {
         val msg = try {
             JSONObject(rawText)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             sendActionError(session, "无效的 JSON 消息格式")
             return
         }
@@ -289,7 +300,6 @@ class LocalUnoServer(
         }
         val actionType = unwrappedAction.optString("type")
 
-        // pc-host 协议：HELLO 握手；同时兼容旧的 JOIN / JOIN_ROOM 顶层信令
         if (type == "HELLO" || type == "JOIN" || actionType == "JOIN_ROOM") {
             val token = msg.optString(
                 "playerToken",
@@ -324,7 +334,6 @@ class LocalUnoServer(
                 return
             }
 
-            // 同一玩家新连接替换旧连接（与 pc-host 行为对齐）
             val replaced = sessionToPlayerId.entries
                 .filter { it.value == pid && it.key != session }
                 .map { it.key }
@@ -332,7 +341,7 @@ class LocalUnoServer(
                 sessionToPlayerId.remove(old)
                 try {
                     old.close(CloseReason(CloseReason.Codes.NORMAL, "Replaced by newer connection"))
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                 }
             }
 
@@ -429,7 +438,7 @@ class LocalUnoServer(
                     }.toString()
                 )
             )
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
@@ -448,20 +457,24 @@ class LocalUnoServer(
             try {
                 sess.send(Frame.Text(notice))
                 sess.close(CloseReason(CloseReason.Codes.NORMAL, "KICKED_BY_HOST"))
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
     }
 
     suspend fun broadcastHostInfo() {
-        val envelope = JSONObject().apply {
-            put("type", "HOST_INFO_UPDATE")
-            put("hostInfo", JSONObject(buildHostInfoJson()))
-        }.toString()
+        val envelope = try {
+            JSONObject().apply {
+                put("type", "HOST_INFO_UPDATE")
+                put("hostInfo", JSONObject(buildHostInfoJson()))
+            }.toString()
+        } catch (_: Throwable) {
+            return
+        }
         for (sess in allSessions.toList()) {
             try {
                 sess.send(Frame.Text(envelope))
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
     }
@@ -469,13 +482,17 @@ class LocalUnoServer(
     private suspend fun broadcastPlayerViews() {
         for ((sess, pid) in sessionToPlayerId.entries.toList()) {
             val viewJson = engine.getPlayerViewJson(pid)
-            val envelope = JSONObject().apply {
-                put("type", "VIEW_UPDATE")
-                put("view", JSONObject(viewJson))
-            }.toString()
+            val envelope = try {
+                JSONObject().apply {
+                    put("type", "VIEW_UPDATE")
+                    put("view", JSONObject(viewJson))
+                }.toString()
+            } catch (_: Throwable) {
+                continue
+            }
             try {
                 sess.send(Frame.Text(envelope))
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
     }
@@ -490,7 +507,7 @@ class LocalUnoServer(
             try {
                 sess.send(Frame.Text(closeMsg))
                 sess.close(CloseReason(CloseReason.Codes.NORMAL, "HOST_SHUTDOWN"))
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
         sessionToPlayerId.clear()
@@ -502,19 +519,20 @@ class LocalUnoServer(
         relPath: String
     ) {
         val safePath = relPath.replace("..", "")
-        val assetBytes = readWebAssetBytes(safePath) ?: readWebAssetBytes("index.html")
+        val directBytes = readWebAssetBytes(safePath)
+        val assetBytes = directBytes ?: readWebAssetBytes("index.html")
         if (assetBytes == null) {
             call.respondText("web-client 资源尚未同步进 assets", status = HttpStatusCode.NotFound)
             return
         }
-        val finalName = if (readWebAssetBytes(safePath) != null) safePath else "index.html"
+        val finalName = if (directBytes != null) safePath else "index.html"
         call.respondBytes(assetBytes, contentTypeForName(finalName))
     }
 
     private fun readWebAssetBytes(subPath: String): ByteArray? {
         return try {
             context.assets.open("web-client/$subPath").use { it.readBytes() }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -536,7 +554,7 @@ class LocalUnoServer(
     fun stop() {
         try {
             ktorEngine?.stop(150, 300)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         ktorEngine = null
     }

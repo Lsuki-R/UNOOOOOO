@@ -32,57 +32,61 @@ data class DiscoveredLanRoom(
     val httpUrl: String get() = "http://$hostIp:$httpPort"
 }
 
-/**
- * 房主端 UDP 广播器：与 PC 端 pc-host 采用完全一致的信令格式，每 2.2 秒向局域网/热点广播一次房间状态。
- */
 class LanRoomBroadcaster(
     private val scope: CoroutineScope,
     private val roomId: String,
     private val httpPort: Int,
     private val bundleHash: String,
-    private val statusProvider: () -> Triple<String, String, Int> // (modId, phase, playerCount)
+    private val statusProvider: () -> Triple<String, String, Int>
 ) {
     private var job: Job? = null
 
     fun start(roomNameProvider: () -> String) {
         stop()
         job = scope.launch(Dispatchers.IO) {
-            val socket = DatagramSocket().apply { broadcast = true }
+            val socket = try {
+                DatagramSocket().apply { broadcast = true }
+            } catch (_: Throwable) {
+                return@launch
+            }
             try {
                 while (isActive) {
-                    val (modId, phase, playerCount) = statusProvider()
-                    val json = JSONObject().apply {
-                        put("magic", UNO_LAN_MAGIC)
-                        put("roomId", roomId)
-                        put("roomName", roomNameProvider())
-                        put("hostPlatform", "android")
-                        put("modId", modId)
-                        put("phase", phase)
-                        put("playerCount", playerCount)
-                        put("httpPort", httpPort)
-                        put("wsPath", "/ws")
-                        put("bundleHash", bundleHash)
-                        put("timestamp", System.currentTimeMillis())
-                    }
-                    val bytes = json.toString().toByteArray(Charsets.UTF_8)
-                    for (bcastIp in NetworkUtils.getBroadcastTargets()) {
-                        try {
-                            val packet = DatagramPacket(
-                                bytes,
-                                bytes.size,
-                                InetAddress.getByName(bcastIp),
-                                UNO_LAN_UDP_PORT
-                            )
-                            socket.send(packet)
-                        } catch (_: Exception) {
+                    try {
+                        val (modId, phase, playerCount) = statusProvider()
+                        val json = JSONObject().apply {
+                            put("magic", UNO_LAN_MAGIC)
+                            put("roomId", roomId)
+                            put("roomName", roomNameProvider())
+                            put("hostPlatform", "android")
+                            put("modId", modId)
+                            put("phase", phase)
+                            put("playerCount", playerCount)
+                            put("httpPort", httpPort)
+                            put("wsPath", "/ws")
+                            put("bundleHash", bundleHash)
+                            put("timestamp", System.currentTimeMillis())
                         }
+                        val bytes = json.toString().toByteArray(Charsets.UTF_8)
+                        for (bcastIp in NetworkUtils.getBroadcastTargets()) {
+                            try {
+                                val packet = DatagramPacket(
+                                    bytes,
+                                    bytes.size,
+                                    InetAddress.getByName(bcastIp),
+                                    UNO_LAN_UDP_PORT
+                                )
+                                socket.send(packet)
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    } catch (_: Throwable) {
                     }
                     delay(2200)
                 }
             } finally {
                 try {
                     socket.close()
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                 }
             }
         }
@@ -94,9 +98,6 @@ class LanRoomBroadcaster(
     }
 }
 
-/**
- * 玩家端 UDP 房间扫描器：自动持有 MulticastLock 防止国产安卓系统过滤局域网广播包，实时刷新附近房间列表。
- */
 class LanRoomScanner(
     private val context: Context,
     private val scope: CoroutineScope,
@@ -114,14 +115,22 @@ class LanRoomScanner(
             setReferenceCounted(false)
             try {
                 acquire()
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
 
         listenJob = scope.launch(Dispatchers.IO) {
-            val socket = DatagramSocket(null).apply {
-                reuseAddress = true
-                bind(InetSocketAddress(UNO_LAN_UDP_PORT))
+            val socket = try {
+                DatagramSocket(null).apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(UNO_LAN_UDP_PORT))
+                }
+            } catch (_: Throwable) {
+                try {
+                    if (multicastLock?.isHeld == true) multicastLock.release()
+                } catch (_: Throwable) {
+                }
+                return@launch
             }
             activeSocket = socket
             val buf = ByteArray(4096)
@@ -133,7 +142,7 @@ class LanRoomScanner(
                     val text = String(packet.data, 0, packet.length, Charsets.UTF_8)
                     val obj = try {
                         JSONObject(text)
-                    } catch (_: Exception) {
+                    } catch (_: Throwable) {
                         continue
                     }
                     if (obj.optString("magic") != UNO_LAN_MAGIC) continue
@@ -158,15 +167,15 @@ class LanRoomScanner(
                     }
                     publishSnapshot()
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             } finally {
                 try {
                     socket.close()
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                 }
                 try {
                     if (multicastLock?.isHeld == true) multicastLock.release()
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                 }
             }
         }
@@ -206,7 +215,7 @@ class LanRoomScanner(
         pruneJob = null
         try {
             activeSocket?.close()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         activeSocket = null
     }

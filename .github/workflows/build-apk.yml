@@ -42,20 +42,21 @@ jobs:
         with:
           go-version: "1.22"
 
-      - name: Cache compiled libcloudflared.so (arm64-v8a)
+      - name: Cache compiled libcloudflared.so (arm64-v8a, 16KB aligned)
         id: cache-cloudflared
         uses: actions/cache@v4
         with:
           path: apps/android-app/app/src/main/jniLibs/arm64-v8a/libcloudflared.so
-          key: android-arm64-cloudflared-2024.11.1-v1
+          key: android-arm64-cloudflared-2024.11.1-16k-v2
 
-      - name: Cross-compile cloudflared -> libcloudflared.so with Android NDK
+      - name: Cross-compile cloudflared -> libcloudflared.so with Android NDK (16KB page size ready)
         if: steps.cache-cloudflared.outputs.cache-hit != 'true'
         run: |
           NDK_DIR=$(ls -d "$ANDROID_SDK_ROOT/ndk/"* | sort -V | tail -n 1)
           echo "Using Android NDK: $NDK_DIR"
           export CC="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
           export CGO_ENABLED=1
+          export CGO_LDFLAGS="-Wl,-z,max-page-size=16384"
           export GOOS=android
           export GOARCH=arm64
 
@@ -105,6 +106,6 @@ jobs:
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.0.0' }}
-          name: "UNO Party Universal Android APK"
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.1.0' }}
+          name: "UNO Party Universal Android APK v1.1.0"
           files: uno-party-universal-arm64.apk

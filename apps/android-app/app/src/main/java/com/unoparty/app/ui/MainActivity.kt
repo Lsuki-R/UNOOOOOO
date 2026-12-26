@@ -22,6 +22,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -41,11 +42,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 
 /**
- * 安卓通用 App 首页角色大厅（建房 + 进房二合一）：
- * - 【创建房间（本机开服）】：一键启动本地 Ktor + QuickJS 服务、可选开启 Cloudflare 公网穿透、展示进房二维码与离线传 APK 二维码、一键进入牌桌。
- * - 【加入房间】：UDP 局域网/空热点自动搜房卡片列表 + 粘贴远程口令/手动短 IP 直连 + 内置离线扫码器。
+ * 安卓通用 App 首页角色大厅（带全屏开屏封面 + 顶部主题横幅封面 + 建房/进房二合一控制台）。
  */
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        private const val STATE_SPLASH_DISMISSED = "splash_dismissed"
+    }
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var hostService: UnoHostService? = null
@@ -67,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var lanRoomsContainer: LinearLayout
 
     private var showingOfflineApkQr = false
+    private var splashDismissed = false
 
     private val hostStateListener: () -> Unit = {
         runOnUiThread { refreshHostPanel() }
@@ -100,12 +104,18 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        splashDismissed = savedInstanceState?.getBoolean(STATE_SPLASH_DISMISSED, false) ?: false
         requestNotificationPermissionIfNeeded()
-        setContentView(buildLobbyLayout())
+        setContentView(buildRootWithCoverOverlay())
 
         lanScanner = LanRoomScanner(this, uiScope) { rooms ->
             renderDiscoveredRooms(rooms)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(STATE_SPLASH_DISMISSED, splashDismissed)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onStart() {
@@ -129,7 +139,196 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun buildLobbyLayout(): View {
+    private fun buildRootWithCoverOverlay(): View {
+        val frame = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#0B1120"))
+        }
+
+        frame.addView(
+            buildLobbyScrollLayout(),
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        // 冷启动且尚未在后台开服时，展示全屏游戏启动封面
+        if (!splashDismissed && !UnoHostService.isRunning) {
+            val splash = buildSplashCoverOverlay()
+            frame.addView(
+                splash,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            splash.postDelayed({ dismissSplashCover(splash) }, 1350L)
+        } else {
+            splashDismissed = true
+        }
+
+        return frame
+    }
+
+    private fun buildSplashCoverOverlay(): View {
+        val overlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.parseColor("#060B19"),
+                    Color.parseColor("#131C38"),
+                    Color.parseColor("#1E1B4B")
+                )
+            )
+            setPadding(dp(28), dp(36), dp(28), dp(36))
+        }
+
+        val artView = UnoCoverArtView(this, compact = false).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(236), dp(184)).apply {
+                bottomMargin = dp(18)
+            }
+        }
+        overlay.addView(artView)
+
+        val mainTitle = TextView(this).apply {
+            text = "UNO PARTY"
+            textSize = 34f
+            gravity = Gravity.CENTER
+            letterSpacing = 0.08f
+            setTypeface(typeface, Typeface.BOLD_ITALIC)
+            setTextColor(Color.parseColor("#F8FAFC"))
+        }
+        overlay.addView(mainTitle)
+
+        val pillTag = TextView(this).apply {
+            text = "经典版 · UNO FLIP! · 毫不留情 · 联名扩展"
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#FDE047"))
+            background = roundedBg("#26FACC15", "#80FACC15", cornerDp = 99)
+            setPadding(dp(16), dp(6), dp(16), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(10)
+            }
+        }
+        overlay.addView(pillTag)
+
+        val desc = TextView(this).apply {
+            text = "无网热点免扫码直连  ·  Cloudflare 零成本公网穿透"
+            textSize = 12.5f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, dp(16), 0, dp(28))
+        }
+        overlay.addView(desc)
+
+        val tapHint = TextView(this).apply {
+            text = "轻触任意处进入大厅"
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#64748B"))
+        }
+        overlay.addView(tapHint)
+
+        overlay.setOnClickListener { dismissSplashCover(overlay) }
+        return overlay
+    }
+
+    private fun dismissSplashCover(splashView: View) {
+        if (splashDismissed || splashView.visibility != View.VISIBLE) return
+        splashDismissed = true
+        splashView.animate()
+            .alpha(0f)
+            .setDuration(280L)
+            .withEndAction {
+                splashView.visibility = View.GONE
+            }
+            .start()
+    }
+
+    private fun buildHeroCoverBanner(): View {
+        val banner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.parseColor("#172554"),
+                    Color.parseColor("#1E1B4B"),
+                    Color.parseColor("#311042")
+                )
+            ).apply {
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor("#60A5FA"))
+            }
+            setPadding(dp(16), dp(14), dp(12), dp(14))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(16)
+            }
+        }
+
+        val leftCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val badge = TextView(this).apply {
+            text = "UNO PARTY · v1.1.0"
+            textSize = 10.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#FDE047"))
+            background = roundedBg("#26FACC15", "#66FACC15", cornerDp = 99)
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(6)
+            }
+        }
+        leftCol.addView(badge)
+
+        val title = TextView(this).apply {
+            text = "全规则双模联机派对"
+            textSize = 20f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#F8FAFC"))
+        }
+        leftCol.addView(title)
+
+        val subtitle = TextView(this).apply {
+            text = "经典版 · Flip! · 毫不留情 · 联名扩展
+离线热点 & 公网穿透一键开玩"
+            textSize = 11.5f
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setPadding(0, dp(4), 0, 0)
+        }
+        leftCol.addView(subtitle)
+
+        val artThumb = UnoCoverArtView(this, compact = true).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(104), dp(84)).apply {
+                marginStart = dp(8)
+            }
+        }
+
+        banner.addView(leftCol)
+        banner.addView(artThumb)
+        return banner
+    }
+
+    private fun buildLobbyScrollLayout(): View {
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#0B1120"))
             isFillViewport = true
@@ -137,23 +336,11 @@ class MainActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(28), dp(20), dp(32))
+            setPadding(dp(18), dp(22), dp(18), dp(32))
         }
 
-        val title = TextView(this).apply {
-            text = "UNO Party 通用联机端"
-            textSize = 24f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.parseColor("#F8FAFC"))
-        }
-        val subtitle = TextView(this).apply {
-            text = "经典版 · UNO Flip! · 毫不留情版 | 离线热点 & 公网穿透双模直连"
-            textSize = 12f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, dp(4), 0, dp(18))
-        }
-        root.addView(title)
-        root.addView(subtitle)
+        // 顶部主题视觉封面卡片
+        root.addView(buildHeroCoverBanner())
 
         // ================== 卡片 1：房主一键建房控制台 ==================
         val hostCard = createCardContainer("#111C33", "#3B82F6")
@@ -184,7 +371,7 @@ class MainActivity : AppCompatActivity() {
         hostCard.addView(startHostBtn)
 
         hostStatusText = TextView(this).apply {
-            text = "当前未开服"
+            text = "当前未开服（平时零后台耗电）"
             textSize = 13f
             setTextColor(Color.parseColor("#E2E8F0"))
             setPadding(0, dp(10), 0, dp(4))
@@ -312,6 +499,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startLocalHostService() {
+        if (UnoHostService.isBooting) return
         val name = roomNameInput.text?.toString()?.trim().orEmpty().ifBlank { "UNO 欢乐派对" }
         val intent = Intent(this, UnoHostService::class.java).apply {
             action = UnoHostService.ACTION_START_HOST
@@ -319,35 +507,59 @@ class MainActivity : AppCompatActivity() {
             putExtra(UnoHostService.EXTRA_ENABLE_TUNNEL, tunnelCheckBox.isChecked)
             putExtra(UnoHostService.EXTRA_PORT, 8080)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(intent)
-        } else {
-            startService(intent)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+            hostStatusText.setTextColor(Color.parseColor("#38BDF8"))
+            hostStatusText.text = "正在启动本地房间引擎，请稍候..."
+        } catch (t: Throwable) {
+            hostStatusText.setTextColor(Color.parseColor("#FCA5A5"))
+            hostStatusText.text = "启动房间服务受阻: ${t.message}"
         }
     }
 
     private fun refreshHostPanel() {
         val srv = hostService
-        val active = srv != null && UnoHostService.isRunning
+        val booting = UnoHostService.isBooting
+        val active = srv != null && UnoHostService.isRunning && !booting
 
-        startHostBtn.visibility = if (active) View.GONE else View.VISIBLE
-        tunnelCheckBox.isEnabled = !active
-        roomNameInput.isEnabled = !active
+        startHostBtn.visibility = if (active || booting) View.GONE else View.VISIBLE
+        tunnelCheckBox.isEnabled = !active && !booting
+        roomNameInput.isEnabled = !active && !booting
 
         enterHostTableBtn.visibility = if (active) View.VISIBLE else View.GONE
         copyInviteBtn.visibility = if (active) View.VISIBLE else View.GONE
         toggleApkQrBtn.visibility = if (active) View.VISIBLE else View.GONE
-        stopHostBtn.visibility = if (active) View.VISIBLE else View.GONE
+        stopHostBtn.visibility = if (active || booting) View.VISIBLE else View.GONE
         qrImageView.visibility = if (active) View.VISIBLE else View.GONE
         qrCaptionText.visibility = if (active) View.VISIBLE else View.GONE
 
-        if (!active || srv == null) {
-            hostStatusText.text = "当前未开服（平时零后台耗电）"
+        if (booting) {
+            hostStatusText.setTextColor(Color.parseColor("#38BDF8"))
+            hostStatusText.text = srv?.latestLog ?: "正在初始化房间引擎与本地网关..."
             publicUrlText.visibility = View.GONE
             return
         }
 
-        hostStatusText.text = "局域网/热点直连: ${srv.lanJoinUrl}\n状态: ${srv.latestLog}"
+        if (!active || srv == null) {
+            val err = srv?.startupError
+            if (!err.isNullOrBlank()) {
+                hostStatusText.setTextColor(Color.parseColor("#FCA5A5"))
+                hostStatusText.text = err
+            } else {
+                hostStatusText.setTextColor(Color.parseColor("#E2E8F0"))
+                hostStatusText.text = "当前未开服（平时零后台耗电）"
+            }
+            publicUrlText.visibility = View.GONE
+            return
+        }
+
+        hostStatusText.setTextColor(Color.parseColor("#E2E8F0"))
+        hostStatusText.text = "局域网/热点直连: ${srv.lanJoinUrl}
+状态: ${srv.latestLog}"
         val pub = srv.publicJoinUrl
         if (!pub.isNullOrBlank()) {
             publicUrlText.visibility = View.VISIBLE
@@ -363,7 +575,8 @@ class MainActivity : AppCompatActivity() {
         }
         qrImageView.setImageBitmap(QrCodeHelper.generateQrBitmap(targetQrUrl, 460))
         qrCaptionText.text = if (showingOfflineApkQr) {
-            "【离线传包码】同热点安卓朋友用系统浏览器扫码，即可免流量下载安装本 APK\n($targetQrUrl)"
+            "【离线传包码】同热点安卓朋友用系统浏览器扫码，即可免流量下载安装本 APK
+($targetQrUrl)"
         } else {
             "【免安装进房码】iPhone / 安卓 / 电脑连同一热点或 Wi-Fi 扫码即玩"
         }
@@ -391,11 +604,12 @@ class MainActivity : AppCompatActivity() {
             val modLabel = when (room.modId) {
                 "flip" -> "UNO Flip!"
                 "no-mercy" -> "UNO 毫不留情"
-                else -> "UNO 经典版"
+                else -> if (room.modId.contains("collab")) "UNO 联名扩展" else "UNO 经典版"
             }
             val btn = Button(this).apply {
                 isAllCaps = false
-                text = "${room.roomName}  [$modLabel · ${room.playerCount}人]\n${room.httpUrl} (${room.hostPlatform.uppercase()} 房主)"
+                text = "${room.roomName}  [$modLabel · ${room.playerCount}人]
+${room.httpUrl} (${room.hostPlatform.uppercase()} 房主)"
                 setTextColor(Color.WHITE)
                 textSize = 13f
                 background = roundedBg("#1E293B", "#38BDF8")
@@ -426,16 +640,16 @@ class MainActivity : AppCompatActivity() {
         return try {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val text = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty().trim()
-            val urlMatch = Regex("""https?://[^\s]+""").find(text)?.value
-            urlMatch ?: if (text.matches(Regex("""\d+\.\d+\.\d+\.\d+(:\d+)?"""))) text else ""
-        } catch (_: Exception) {
+            val urlMatch = Regex("https?://[^\s]+").find(text)?.value
+            urlMatch ?: if (text.matches(Regex("\d+\.\d+\.\d+\.\d+(:\d+)?"))) text else ""
+        } catch (_: Throwable) {
             ""
         }
     }
 
     private fun normalizeRoomUrl(input: String): String {
         val trimmed = input.trim()
-        val extracted = Regex("""https?://[^\s]+""").find(trimmed)?.value ?: trimmed
+        val extracted = Regex("https?://[^\s]+").find(trimmed)?.value ?: trimmed
         if (extracted.startsWith("http://") || extracted.startsWith("https://")) {
             return extracted.trimEnd('/')
         }
@@ -462,7 +676,7 @@ class MainActivity : AppCompatActivity() {
                 data = Uri.parse("package:$packageName")
             }
             startActivity(intent)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             Toast.makeText(this, "请在系统设置中允许本应用后台无限制运行", Toast.LENGTH_LONG).show()
         }
     }
@@ -481,7 +695,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- 轻量原生 UI 辅助 ----------
     private fun createCardContainer(bgHex: String, borderHex: String): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -550,9 +763,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun roundedBg(fillHex: String, strokeHex: String): GradientDrawable {
+    private fun roundedBg(fillHex: String, strokeHex: String, cornerDp: Int = 14): GradientDrawable {
         return GradientDrawable().apply {
-            cornerRadius = dp(14).toFloat()
+            cornerRadius = dp(cornerDp).toFloat()
             setColor(Color.parseColor(fillHex))
             setStroke(dp(1), Color.parseColor(strokeHex))
         }
