@@ -133,7 +133,7 @@ class LocalUnoServer(
                     }
                     call.response.header(
                         HttpHeaders.ContentDisposition,
-                        "attachment; filename="uno-party.apk""
+                        "attachment; filename=\"uno-party.apk\""
                     )
                     call.response.header(
                         HttpHeaders.ContentType,

@@ -16,11 +16,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.resume
 
-/**
- * 线程安全权威规则引擎沙盒（全机型 16KB 内存页兼容版）：
- * 移除旧版 4KB 未对齐且跨线程必崩的 libquickjs.so，改为驱动系统内置离屏 V8 WebView 沙盒运行
- * assets/engine/game-core.quickjs.global.js，所有 JS 调用经 Mutex 串行化，彻底杜绝并发栈溢出与原生库崩溃。
- */
 class QuickJsEngineSandbox(private val context: Context) {
 
     private val mutex = Mutex()
@@ -81,14 +76,13 @@ class QuickJsEngineSandbox(private val context: Context) {
             created
         }
 
-        evalJsUnlocked(wv, "$bundleCode
-;"READY";")
+        evalJsUnlocked(wv, bundleCode + "\n;\"READY\";")
 
         val escapedMod = JSONObject.quote(initialModId)
         val initScript = "(function(){try{" +
             "globalThis.UnoHostBridge.initRoom($escapedMod);" +
             "return String(globalThis.UnoHostBridge.getRoomSummaryJson());" +
-            "}catch(e){return "{}";}})();"
+            "}catch(e){return '{}';}})();"
         val sumRaw = evalJsUnlocked(wv, initScript)
         cachedSummary = parseJsonSafe(sumRaw)
     }
@@ -104,7 +98,7 @@ class QuickJsEngineSandbox(private val context: Context) {
             "var s=globalThis.UnoHostBridge.getRoomSummaryJson();" +
             "return JSON.stringify({res:r,sum:s});" +
             "}catch(e){" +
-            "return JSON.stringify({res:JSON.stringify({ok:false,error:String(e)}),sum:"{}"});" +
+            "return JSON.stringify({res:JSON.stringify({ok:false,error:String(e)}),sum:'{}'});" +
             "}})();"
 
         val combinedRaw = evalJsUnlocked(wv, script)
@@ -114,7 +108,8 @@ class QuickJsEngineSandbox(private val context: Context) {
             if (sumStr.isNotBlank() && sumStr != "{}") {
                 cachedSummary = parseJsonSafe(sumStr, cachedSummary)
             }
-            val resStr = outer.optString("res", "{"ok":false,"error":"Empty engine response"}")
+            val defaultErr = JSONObject().put("ok", false).put("error", "Empty engine response").toString()
+            val resStr = outer.optString("res", defaultErr)
             parseJsonSafe(resStr, JSONObject().put("ok", false).put("error", "无效引擎响应"))
         } catch (t: Throwable) {
             JSONObject().put("ok", false).put("error", "引擎调用异常: ${t.message}")
@@ -126,14 +121,11 @@ class QuickJsEngineSandbox(private val context: Context) {
         val arg = JSONObject.quote(playerId)
         val script = "(function(){try{" +
             "return String(globalThis.UnoHostBridge.getPlayerViewJson($arg));" +
-            "}catch(e){return "{}";}})();"
+            "}catch(e){return '{}';}})();"
         val raw = evalJsUnlocked(wv, script)
         return@withLock if (raw.isBlank()) "{}" else raw
     }
 
-    /**
-     * 非阻塞读取最新房间摘要快照，可在 UDP 广播线程、HTTP 路由线程或主线程任意位置零风险调用。
-     */
     fun getRoomSummary(): JSONObject = cachedSummary
 
     suspend fun isHostToken(token: String?): Boolean {
@@ -143,7 +135,7 @@ class QuickJsEngineSandbox(private val context: Context) {
             val arg = JSONObject.quote(token)
             val script = "(function(){try{" +
                 "return String(globalThis.UnoHostBridge.isHostToken($arg));" +
-                "}catch(e){return "false";}})();"
+                "}catch(e){return 'false';}})();"
             evalJsUnlocked(wv, script) == "true"
         }
     }
@@ -173,9 +165,11 @@ class QuickJsEngineSandbox(private val context: Context) {
                     }
                 } catch (t: Throwable) {
                     if (cont.isActive) {
-                        cont.resume(
-                            "{"ok":false,"error":${JSONObject.quote(t.message ?: "evaluateJavascript failed")}}"
-                        )
+                        val errJson = JSONObject()
+                            .put("ok", false)
+                            .put("error", t.message ?: "evaluateJavascript failed")
+                            .toString()
+                        cont.resume(errJson)
                     }
                 }
             }
@@ -183,7 +177,7 @@ class QuickJsEngineSandbox(private val context: Context) {
 
     private fun decodeEvaluateJsResult(raw: String?): String {
         if (raw == null || raw == "null" || raw == "undefined") return ""
-        if (raw.length >= 2 && raw.startsWith(""") && raw.endsWith(""")) {
+        if (raw.length >= 2 && raw.first() == '"' && raw.last() == '"') {
             return try {
                 JSONArray("[$raw]").optString(0)
             } catch (_: Throwable) {

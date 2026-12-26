@@ -308,8 +308,7 @@ class MainActivity : AppCompatActivity() {
         leftCol.addView(title)
 
         val subtitle = TextView(this).apply {
-            text = "经典版 · Flip! · 毫不留情 · 联名扩展
-离线热点 & 公网穿透一键开玩"
+            text = "经典版 · Flip! · 毫不留情 · 联名扩展\n离线热点 & 公网穿透一键开玩"
             textSize = 11.5f
             setLineSpacing(dp(2).toFloat(), 1f)
             setTextColor(Color.parseColor("#CBD5E1"))
@@ -558,8 +557,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         hostStatusText.setTextColor(Color.parseColor("#E2E8F0"))
-        hostStatusText.text = "局域网/热点直连: ${srv.lanJoinUrl}
-状态: ${srv.latestLog}"
+        hostStatusText.text = "局域网/热点直连: ${srv.lanJoinUrl}\n状态: ${srv.latestLog}"
         val pub = srv.publicJoinUrl
         if (!pub.isNullOrBlank()) {
             publicUrlText.visibility = View.VISIBLE
@@ -575,8 +573,7 @@ class MainActivity : AppCompatActivity() {
         }
         qrImageView.setImageBitmap(QrCodeHelper.generateQrBitmap(targetQrUrl, 460))
         qrCaptionText.text = if (showingOfflineApkQr) {
-            "【离线传包码】同热点安卓朋友用系统浏览器扫码，即可免流量下载安装本 APK
-($targetQrUrl)"
+            "【离线传包码】同热点安卓朋友用系统浏览器扫码，即可免流量下载安装本 APK\n($targetQrUrl)"
         } else {
             "【免安装进房码】iPhone / 安卓 / 电脑连同一热点或 Wi-Fi 扫码即玩"
         }
@@ -608,8 +605,7 @@ class MainActivity : AppCompatActivity() {
             }
             val btn = Button(this).apply {
                 isAllCaps = false
-                text = "${room.roomName}  [$modLabel · ${room.playerCount}人]
-${room.httpUrl} (${room.hostPlatform.uppercase()} 房主)"
+                text = "${room.roomName}  [$modLabel · ${room.playerCount}人]\n${room.httpUrl} (${room.hostPlatform.uppercase()} 房主)"
                 setTextColor(Color.WHITE)
                 textSize = 13f
                 background = roundedBg("#1E293B", "#38BDF8")
@@ -640,8 +636,8 @@ ${room.httpUrl} (${room.hostPlatform.uppercase()} 房主)"
         return try {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val text = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty().trim()
-            val urlMatch = Regex("https?://[^\s]+").find(text)?.value
-            urlMatch ?: if (text.matches(Regex("\d+\.\d+\.\d+\.\d+(:\d+)?"))) text else ""
+            val urlMatch = Regex("https?://[^\\s]+").find(text)?.value
+            urlMatch ?: if (text.matches(Regex("\\d+\\.\\d+\\.\\d+\\.\\d+(:\\d+)?"))) text else ""
         } catch (_: Throwable) {
             ""
         }
@@ -649,7 +645,7 @@ ${room.httpUrl} (${room.hostPlatform.uppercase()} 房主)"
 
     private fun normalizeRoomUrl(input: String): String {
         val trimmed = input.trim()
-        val extracted = Regex("https?://[^\s]+").find(trimmed)?.value ?: trimmed
+        val extracted = Regex("https?://[^\\s]+").find(trimmed)?.value ?: trimmed
         if (extracted.startsWith("http://") || extracted.startsWith("https://")) {
             return extracted.trimEnd('/')
         }
