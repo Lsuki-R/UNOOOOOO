@@ -289,8 +289,13 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
+        val appVerName = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.2.2"
+        } catch (_: Exception) {
+            "1.2.2"
+        }
         val badge = TextView(this).apply {
-            text = "UNO PARTY · v1.2.0"
+            text = "UNO PARTY · v$appVerName"
             textSize = 10.5f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.parseColor("#FDE047"))

@@ -20,6 +20,7 @@ import {
   FlatPaletteIcon,
   FlatPlusIcon,
 } from './FlatIcons';
+import { setAndroidHostFloatingVisible } from '../utils/nativeBridge';
 
 export interface AppearanceModalProps {
   open: boolean;
@@ -44,6 +45,14 @@ export const AppearanceModal: React.FC<AppearanceModalProps> = ({
     setHexInput(settings.selectedHex);
     setInputError(null);
   }, [open, settings.selectedHex]);
+
+  useEffect(() => {
+    if (!open) return;
+    setAndroidHostFloatingVisible(false);
+    return () => {
+      setAndroidHostFloatingVisible(true);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -139,11 +148,12 @@ export const AppearanceModal: React.FC<AppearanceModalProps> = ({
           </div>
           <button
             type="button"
-            className="modal-close-btn"
+            className="modal-close-btn modal-close-pill"
             onClick={onClose}
             aria-label="关闭外观面板"
           >
-            {isFlat ? <FlatCloseIcon size={16} /> : '✕'}
+            {isFlat ? <FlatCloseIcon size={15} /> : <span>✕</span>}
+            <span className="modal-close-label">关闭</span>
           </button>
         </div>
 

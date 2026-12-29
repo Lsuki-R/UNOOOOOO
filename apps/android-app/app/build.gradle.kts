@@ -1,7 +1,61 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+// 支持从环境变量（GitHub Actions）或本地 apps/android-app/keystore.properties（已加入 .gitignore）读取固定签名配置
+val localSigningProps = Properties().apply {
+    val propFile = rootProject.file("keystore.properties")
+    if (propFile.isFile) {
+        FileInputStream(propFile).use { load(it) }
+    }
+}
+
+/**
+ * 空字符串安全回退：
+ * GitHub Actions 中未配置的 Secret 注入环境变量时会变成空字符串 "" 而非 null，
+ * 不能仅靠 Kotlin 的 `?:` 判空，必须同时拦截 null 与空白字符串。
+ */
+fun resolveSigningValue(envKey: String, propKey: String, fallback: String): String {
+    val fromEnv = System.getenv(envKey)?.trim()
+    if (!fromEnv.isNullOrEmpty()) return fromEnv
+
+    val fromProp = localSigningProps.getProperty(propKey)?.trim()
+    if (!fromProp.isNullOrEmpty()) return fromProp
+
+    return fallback
+}
+
+val resolvedKeystorePath: String? = System.getenv("ANDROID_KEYSTORE_PATH")
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: localSigningProps.getProperty("storeFile")
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+
+val resolvedKeystoreFile = resolvedKeystorePath
+    ?.let { file(it) }
+    ?.takeIf { it.isFile && it.length() > 0L }
+
+val resolvedStorePassword = resolveSigningValue(
+    envKey = "ANDROID_KEYSTORE_PASSWORD",
+    propKey = "storePassword",
+    fallback = "unoparty123"
+)
+val resolvedKeyAlias = resolveSigningValue(
+    envKey = "ANDROID_KEY_ALIAS",
+    propKey = "keyAlias",
+    fallback = "unoparty"
+)
+// PKCS12 密钥库中 keyPassword 通常与 storePassword 一致；若漏配 ANDROID_KEY_PASSWORD，优先继承已生效的 storePassword
+val resolvedKeyPassword = resolveSigningValue(
+    envKey = "ANDROID_KEY_PASSWORD",
+    propKey = "keyPassword",
+    fallback = resolvedStorePassword
+)
 
 android {
     namespace = "com.unoparty.app"
@@ -11,8 +65,8 @@ android {
         applicationId = "com.unoparty.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.2.1"
+        versionCode = 8
+        versionName = "1.2.2"
 
         ndk {
             // 聚焦现代主流 64 位安卓机型，内置 16KB 页对齐版 libcloudflared.so
@@ -22,12 +76,13 @@ android {
 
     signingConfigs {
         create("releaseSigning") {
-            val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
-            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
-                storeFile = file(ksPath)
-                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "unoparty123"
-                keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "unoparty"
-                keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: "unoparty123"
+            if (resolvedKeystoreFile != null) {
+                storeFile = resolvedKeystoreFile
+                storePassword = resolvedStorePassword
+                keyAlias = resolvedKeyAlias
+                keyPassword = resolvedKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
             }
         }
     }
@@ -38,10 +93,11 @@ android {
         }
         release {
             isMinifyEnabled = false
-            val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
-            signingConfig = if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+            signingConfig = if (resolvedKeystoreFile != null) {
+                println("✅ [UNO Party Signing] 已启用固定正式签名 (alias=$resolvedKeyAlias)，支持覆盖安装升级。")
                 signingConfigs.getByName("releaseSigning")
             } else {
+                println("⚠️ [UNO Party Signing] 未检测到固定签名密钥，当前回退至临时 debug 签名。")
                 signingConfigs.getByName("debug")
             }
             proguardFiles(

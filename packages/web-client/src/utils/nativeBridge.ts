@@ -13,6 +13,7 @@ export interface AndroidUnoNativeBridge {
   shareInviteLink?: (title: string, url: string) => void;
   openHostOverlay?: () => void;
   isAndroidHostMode?: () => boolean;
+  setHostFloatingVisible?: (visible: boolean) => void;
 }
 
 declare global {
@@ -30,6 +31,31 @@ export function isAndroidLocalHostSession(): boolean {
     return Boolean(window.UnoNativeBridge?.isAndroidHostMode?.());
   } catch {
     return false;
+  }
+}
+
+/**
+ * 打开全屏规则书或外观弹窗时，通知安卓端临时隐藏右上角「房主码/穿透」悬浮球；
+ * 若运行在尚未包含该原生方法的旧版 APK 上，则向 <html> 写入避让属性由 CSS 留出安全右边距。
+ */
+export function setAndroidHostFloatingVisible(visible: boolean): void {
+  if (typeof document === 'undefined') return;
+  try {
+    const bridge = window.UnoNativeBridge;
+    if (typeof bridge?.setHostFloatingVisible === 'function') {
+      bridge.setHostFloatingVisible(visible);
+      document.documentElement.removeAttribute('data-android-host-legacy-pill');
+      return;
+    }
+    if (isAndroidLocalHostSession()) {
+      if (!visible) {
+        document.documentElement.setAttribute('data-android-host-legacy-pill', 'true');
+      } else {
+        document.documentElement.removeAttribute('data-android-host-legacy-pill');
+      }
+    }
+  } catch {
+    // 忽略普通浏览器环境
   }
 }
 

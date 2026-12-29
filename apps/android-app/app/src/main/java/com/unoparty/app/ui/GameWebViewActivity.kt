@@ -76,6 +76,7 @@ class GameWebViewActivity : AppCompatActivity() {
     private var hostService: UnoHostService? = null
     private var serviceBound = false
     private var lastBackTapTime = 0L
+    private var hostFloatingBtn: TextView? = null
 
     private val serviceConn = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -149,6 +150,7 @@ class GameWebViewActivity : AppCompatActivity() {
                 topMargin = dp(14)
                 marginEnd = dp(14)
             }
+            hostFloatingBtn = floatingBtn
             rootFrame.addView(floatingBtn, flp)
         }
 
@@ -440,6 +442,13 @@ class GameWebViewActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isAndroidHostMode(): Boolean = isLocalHostSession
+
+        @JavascriptInterface
+        fun setHostFloatingVisible(visible: Boolean) {
+            runOnUiThread {
+                hostFloatingBtn?.visibility = if (visible) View.VISIBLE else View.GONE
+            }
+        }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

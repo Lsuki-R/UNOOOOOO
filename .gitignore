@@ -8,6 +8,12 @@ apps/android-app/.gradle/
 apps/android-app/app/build/
 apps/android-app/local.properties
 
+# 严禁将本地签名私钥文件或密码配置提交至仓库
+*.keystore
+*.jks
+keystore.properties
+apps/android-app/keystore.properties
+
 # 由 pnpm sync:android / GitHub Actions 自动生成的同步产物
 apps/android-app/app/src/main/assets/engine/
 apps/android-app/app/src/main/assets/web-client/

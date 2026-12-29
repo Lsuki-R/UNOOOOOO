@@ -77,24 +77,90 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Prepare optional deterministic signing keystore
+      - name: Prepare & validate deterministic signing keystore
         env:
-          SIGNING_KEY_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          RAW_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          RAW_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RAW_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          RAW_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$SIGNING_KEY_BASE64" ]; then
-            echo "$SIGNING_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
-            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> $GITHUB_ENV
+          # 1. 自动剥离粘贴 Base64 时可能混入的空格、回车与换行符
+          CLEAN_B64="$(printf '%s' "$RAW_KEYSTORE_B64" | tr -d '[:space:]')"
+          if [ -z "$CLEAN_B64" ]; then
+            echo "ℹ️ 未配置 ANDROID_KEYSTORE_BASE64，本次构建将回退至临时 debug 签名（不同次云端构建无法直接覆盖安装）。"
+            exit 0
           fi
 
+          KS_FILE="$RUNNER_TEMP/release.keystore"
+          if ! printf '%s' "$CLEAN_B64" | base64 --decode > "$KS_FILE" 2>/dev/null || [ ! -s "$KS_FILE" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 解码失败或文件为空，请检查复制的 Base64 字符串是否完整。"
+            exit 1
+          fi
+
+          # 2. 空字符串安全回退：漏配单个密码或别名 Secret 时自动回退，且 KEY_PASSWORD 默认继承 STORE_PASSWORD
+          STORE_PASS="$(printf '%s' "$RAW_STORE_PASS" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          KEY_ALIAS="$(printf '%s' "$RAW_KEY_ALIAS" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          KEY_PASS="$(printf '%s' "$RAW_KEY_PASS" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+
+          STORE_PASS="${STORE_PASS:-unoparty123}"
+          KEY_PASS="${KEY_PASS:-$STORE_PASS}"
+
+          # 3. 在启动 Gradle 前用 keytool 预检密码与别名，若有误立即输出明确中文诊断信息
+          if ! keytool -list -keystore "$KS_FILE" -storepass "$STORE_PASS" >/dev/null 2>&1; then
+            echo "::error::Keystore 密码校验失败！请检查 GitHub Secrets 中的 ANDROID_KEYSTORE_PASSWORD 是否与生成密钥时的密码一致。"
+            exit 1
+          fi
+
+          if [ -z "$KEY_ALIAS" ]; then
+            if keytool -list -keystore "$KS_FILE" -storepass "$STORE_PASS" -alias "unoparty" >/dev/null 2>&1; then
+              KEY_ALIAS="unoparty"
+            else
+              DETECTED_ALIAS="$(keytool -list -v -keystore "$KS_FILE" -storepass "$STORE_PASS" 2>/dev/null | awk '/Alias name:/{alias=$3} /Entry type:.*PrivateKeyEntry/{print alias; exit}')"
+              KEY_ALIAS="${DETECTED_ALIAS:-unoparty}"
+            fi
+          fi
+
+          if ! keytool -list -keystore "$KS_FILE" -storepass "$STORE_PASS" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::Keystore 中不存在别名 [$KEY_ALIAS]，请检查 GitHub Secrets 中的 ANDROID_KEY_ALIAS。"
+            exit 1
+          fi
+
+          # 4. 将校验通过的非空签名参数写入 GITHUB_ENV 供后续 Gradle 步骤直接继承（切勿在后续步骤用空 env 覆盖）
+          echo "::add-mask::$STORE_PASS"
+          echo "::add-mask::$KEY_PASS"
+          {
+            echo "ANDROID_KEYSTORE_PATH=$KS_FILE"
+            echo "ANDROID_KEYSTORE_PASSWORD<<__EOF_UNO_STORE_PASS__"
+            echo "$STORE_PASS"
+            echo "__EOF_UNO_STORE_PASS__"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+            echo "ANDROID_KEY_PASSWORD<<__EOF_UNO_KEY_PASS__"
+            echo "$KEY_PASS"
+            echo "__EOF_UNO_KEY_PASS__"
+          } >> "$GITHUB_ENV"
+
+          echo "✅ 固定签名密钥预检通过（Alias: $KEY_ALIAS），本次将构建可覆盖升级的正式签名 APK。"
+
       - name: Build Signed Universal APK
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle -p apps/android-app assembleRelease --no-daemon
           cp apps/android-app/app/build/outputs/apk/release/app-release.apk uno-party-universal-arm64.apk
           ls -lh uno-party-universal-arm64.apk
+
+          # 打印 APK 公钥证书 SHA-256 指纹摘要（不含任何私钥信息），方便核对历次构建签名一致性
+          APKSIGNER="$(ls "$ANDROID_SDK_ROOT/build-tools/"*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            echo "=== APK 签名证书指纹校验 ==="
+            "$APKSIGNER" verify --print-certs uno-party-universal-arm64.apk | grep -E "Signer #1 certificate (DN|SHA-256)" || true
+          fi
+
+      - name: Read APK versionName from build.gradle.kts
+        id: apk_version
+        run: |
+          VER="$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' apps/android-app/app/build.gradle.kts | head -n 1)"
+          VER="${VER:-1.2.2}"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VER" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -106,6 +172,6 @@ jobs:
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.2.1' }}
-          name: "UNO Party Universal Android APK v1.2.1"
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || steps.apk_version.outputs.tag }}
+          name: "UNO Party Universal Android APK ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || steps.apk_version.outputs.tag }}"
           files: uno-party-universal-arm64.apk
