@@ -11,8 +11,8 @@ android {
         applicationId = "com.unoparty.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.2.0"
+        versionCode = 6
+        versionName = "1.2.1"
 
         ndk {
             // 聚焦现代主流 64 位安卓机型，内置 16KB 页对齐版 libcloudflared.so

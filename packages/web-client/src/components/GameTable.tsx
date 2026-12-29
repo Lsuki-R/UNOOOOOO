@@ -125,7 +125,6 @@ export const GameTable: React.FC<GameTableProps> = ({
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
   const [preSayUno, setPreSayUno] = useState<boolean>(false);
-  const [twoRowHand, setTwoRowHand] = useState<boolean>(false);
   const [showLogSidebar, setShowLogSidebar] = useState<boolean>(true);
   const [showInviteDrawer, setShowInviteDrawer] = useState<boolean>(false);
   const [showHostDrawer, setShowHostDrawer] = useState<boolean>(false);
@@ -137,6 +136,7 @@ export const GameTable: React.FC<GameTableProps> = ({
   );
 
   const touchRef = useRef<TouchGestureRef | null>(null);
+  const handScrollerRef = useRef<HTMLDivElement | null>(null);
   const uiStyle = appearance.uiStyle;
   const isFlat = uiStyle === 'flat';
 
@@ -231,15 +231,6 @@ export const GameTable: React.FC<GameTableProps> = ({
     [rawHand, view.table.activeSide, sortMode]
   );
 
-  // 当手牌达到 12 张以上（No Mercy 高压场景）且在触屏竖屏上，自动开启双排紧凑视图
-  useEffect(() => {
-    if (isCoarsePointer && rawHand.length >= 12) {
-      setTwoRowHand(true);
-    } else if (rawHand.length <= 8) {
-      setTwoRowHand(false);
-    }
-  }, [rawHand.length, isCoarsePointer]);
-
   useEffect(() => {
     if (selectedCardId && !rawHand.some((c) => c.id === selectedCardId)) {
       setSelectedCardId(null);
@@ -331,7 +322,15 @@ export const GameTable: React.FC<GameTableProps> = ({
     if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy)) {
       ref.movedHorizontally = true;
     }
+    const scroller = handScrollerRef.current;
+    const hasMultiRowScroll = scroller
+      ? scroller.scrollHeight > scroller.clientHeight + 6
+      : false;
+    // 多行手牌产生纵向滚动时，仅对已点选抽起的手牌响应上划秒出，避免上下滑动翻找多行手牌时误触出牌
+    const canSwipePlay = !hasMultiRowScroll || selectedCardId === card.id;
+
     if (
+      canSwipePlay &&
       !ref.movedHorizontally &&
       !ref.swipedUp &&
       dy < -38 &&
@@ -469,16 +468,6 @@ export const GameTable: React.FC<GameTableProps> = ({
       view.table.direction === 1 ? '↻ 顺时针' : '↺ 逆时针'
     }`;
   }
-
-  // PC 宽屏下根据手牌张数自适应重叠间距
-  const pcOverlapPx =
-    sortedHand.length <= 7
-      ? -8
-      : sortedHand.length <= 12
-        ? -22
-        : sortedHand.length <= 18
-          ? -34
-          : -44;
 
   // 仅当玩家处于「经典原版风格 + 默认跟随玩法配色」时才套用联名包原生背景渐变
   const shouldUseCollabGradient =
@@ -917,17 +906,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                   {isFlat ? <FlatSortCardsIcon size={13} /> : null}
                   <span>{isFlat ? '按数理牌' : '🔢 按数理牌'}</span>
                 </button>
-                {rawHand.length >= 12 ? (
-                  <button
-                    type="button"
-                    className={`tool-chip hide-on-pc hide-on-landscape ${
-                      twoRowHand ? 'is-active' : ''
-                    }`}
-                    onClick={() => setTwoRowHand((v) => !v)}
-                  >
-                    {twoRowHand ? '══ 单排滑轨' : '☷ 双排平铺'}
-                  </button>
-                ) : null}
+
               </div>
 
               <div className="toolbar-group">
@@ -961,12 +940,12 @@ export const GameTable: React.FC<GameTableProps> = ({
               </div>
             </div>
 
-            {/* 手牌排列容器：PC 弹性弧形单排 / 手机支持横向惯性滑轨与竖屏双排折叠 */}
+            {/* 手牌排列容器：一行摆不下自动折成两行，牌继续增多自动折成三行、四行，每行严格居中 */}
             <div
+              ref={handScrollerRef}
               className={`hand-cards-scroller ${
-                twoRowHand ? 'is-two-row-mobile' : 'is-rail-mobile'
-              } ${rawHand.length >= 15 ? 'is-high-pressure' : ''}`}
-              style={{ '--pc-card-overlap': `${pcOverlapPx}px` } as React.CSSProperties}
+                rawHand.length >= 15 ? 'is-high-pressure' : ''
+              }`}
             >
               <div className="hand-cards-track">
                 {sortedHand.map((card) => {
