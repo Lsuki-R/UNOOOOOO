@@ -9,6 +9,15 @@ import { UnoEngine } from './engine';
 import { ClassicMod } from './mods/classic';
 import { getModById, listModSummaries } from './mods/registry';
 import type { ModSummary } from './protocol';
+import {
+  buildRulebookFromCollabSpec,
+  getRulebookByModId,
+  listAllRulebooks,
+  type ModRulebook,
+  type RulebookCardEntry,
+  type RulebookHouseRuleItem,
+  type RulebookMechanicStep,
+} from './rulebooks';
 import type { GameAction, GamePhase } from './types';
 
 export interface QuickJsBridgeRoomSummary {
@@ -277,8 +286,20 @@ const UnoHostBridge = {
   getPlayerViewJson: (playerId: string) => singletonRuntime.getPlayerViewJson(playerId),
   getRoomSummaryJson: () => singletonRuntime.getRoomSummaryJson(),
   isHostToken: (token: string) => (singletonRuntime.isHostToken(token) ? 'true' : 'false'),
+  getRulebookJson: (modId?: string) =>
+    JSON.stringify(getRulebookByModId(modId || 'classic') ?? null),
+  listRulebooksJson: () => JSON.stringify(listAllRulebooks()),
 };
 
 (globalThis as unknown as { UnoHostBridge: typeof UnoHostBridge }).UnoHostBridge = UnoHostBridge;
 
-export { UnoHostBridge };
+export {
+  UnoHostBridge,
+  buildRulebookFromCollabSpec,
+  getRulebookByModId,
+  listAllRulebooks,
+  type ModRulebook,
+  type RulebookCardEntry,
+  type RulebookHouseRuleItem,
+  type RulebookMechanicStep,
+};

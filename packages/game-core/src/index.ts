@@ -13,3 +13,4 @@ export * from './mods/collabSdk';
 export * from './mods/flip';
 export * from './mods/noMercy';
 export * from './mods/registry';
+export * from './rulebooks';

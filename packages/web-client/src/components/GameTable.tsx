@@ -1,5 +1,5 @@
 // packages/web-client/src/components/GameTable.tsx
-// 核心牌桌视图：同时深度适配手机竖屏单手触屏 (三段布局 + 二段防误触/上划出牌) 与 PC 宽屏环绕牌桌 (环形座位 + 悬停秒出 + 侧边战况栏)
+// 核心牌桌视图：同时深度适配手机竖屏单手触屏、手机短高度横屏双拇指操作、以及 PC 宽屏环绕牌桌
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -12,6 +12,7 @@ import {
   HostNetworkInfo,
   PublicPlayerView,
 } from '@uno-party/game-core';
+import { AppearanceSettings } from '../utils/appearanceTheme';
 import {
   getCardDisplayName,
   getColorMeta,
@@ -22,6 +23,19 @@ import { ConfirmMode } from '../utils/storage';
 import { triggerHaptic } from '../utils/nativeBridge';
 import { unoSfx } from '../utils/soundEffects';
 import { BotAndAudioControls } from './BotAndAudioControls';
+import {
+  FlatBookIcon,
+  FlatBotIcon,
+  FlatHomeIcon,
+  FlatInviteIcon,
+  FlatLogIcon,
+  FlatPaletteIcon,
+  FlatSettingsIcon,
+  FlatSortCardsIcon,
+  FlatTouchIcon,
+  FlatVolumeOffIcon,
+  FlatVolumeOnIcon,
+} from './FlatIcons';
 import { HostControlPanel } from './HostControlPanel';
 import { InteractionModal } from './InteractionModal';
 import { UnoCard, UnoCardBack } from './UnoCard';
@@ -34,6 +48,9 @@ interface GameTableProps {
   confirmMode: ConfirmMode;
   sortMode: HandSortMode;
   playerToken: string;
+  appearance: AppearanceSettings;
+  onOpenRulebook: () => void;
+  onOpenAppearance: () => void;
   onShutdownSuccess: () => void;
   onToggleSound: () => void;
   onCycleConfirmMode: () => void;
@@ -94,6 +111,9 @@ export const GameTable: React.FC<GameTableProps> = ({
   confirmMode,
   sortMode,
   playerToken,
+  appearance,
+  onOpenRulebook,
+  onOpenAppearance,
   onShutdownSuccess,
   onToggleSound,
   onCycleConfirmMode,
@@ -117,6 +137,8 @@ export const GameTable: React.FC<GameTableProps> = ({
   );
 
   const touchRef = useRef<TouchGestureRef | null>(null);
+  const uiStyle = appearance.uiStyle;
+  const isFlat = uiStyle === 'flat';
 
   useEffect(() => {
     const mq = window.matchMedia('(pointer: coarse)');
@@ -151,6 +173,7 @@ export const GameTable: React.FC<GameTableProps> = ({
       selfId={view.viewerId}
       playerToken={playerToken}
       phase={hostPanelPhase}
+      uiStyle={uiStyle}
       currentTurnPlayerId={currentTurnPlayerId}
       players={hostPanelPlayers}
       onDispatchAction={(action) =>
@@ -167,6 +190,9 @@ export const GameTable: React.FC<GameTableProps> = ({
     <BotAndAudioControls
       isHost={isHost}
       phase={hostPanelPhase}
+      uiStyle={uiStyle}
+      soundMuted={soundMuted}
+      onToggleSound={onToggleSound}
       selfIsHosted={Boolean(viewer?.isHosted)}
       autoHostAfkEnabled={view.houseRules.autoHostAfk !== false}
       players={view.players.map((p) => ({
@@ -205,7 +231,7 @@ export const GameTable: React.FC<GameTableProps> = ({
     [rawHand, view.table.activeSide, sortMode]
   );
 
-  // 当手牌达到 12 张以上（No Mercy 高压场景）且在触屏小屏上，自动开启双排紧凑视图
+  // 当手牌达到 12 张以上（No Mercy 高压场景）且在触屏竖屏上，自动开启双排紧凑视图
   useEffect(() => {
     if (isCoarsePointer && rawHand.length >= 12) {
       setTwoRowHand(true);
@@ -259,7 +285,6 @@ export const GameTable: React.FC<GameTableProps> = ({
 
   const handleCardClick = (card: Card, e: React.MouseEvent) => {
     e.stopPropagation();
-    // 若刚才已经通过触屏上划手势触发了出牌，忽略紧随其后的合成 click
     if (touchRef.current?.swipedUp) {
       touchRef.current = null;
       return;
@@ -306,7 +331,6 @@ export const GameTable: React.FC<GameTableProps> = ({
     if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy)) {
       ref.movedHorizontally = true;
     }
-    // 向上轻划超过 38px 且纵向位移显著大于横向滑动：直接飞出该牌！
     if (
       !ref.movedHorizontally &&
       !ref.swipedUp &&
@@ -323,6 +347,12 @@ export const GameTable: React.FC<GameTableProps> = ({
     if (touchRef.current && !touchRef.current.swipedUp) {
       touchRef.current = null;
     }
+  };
+
+  const handleCycleSortMode = () => {
+    const next: HandSortMode =
+      sortMode === 'color' ? 'value' : sortMode === 'value' ? 'deal' : 'color';
+    onChangeSortMode(next);
   };
 
   const renderOpponentBadge = (p: PublicPlayerView) => {
@@ -364,12 +394,16 @@ export const GameTable: React.FC<GameTableProps> = ({
           ) : null}
           <span className="opponent-sub">
             {p.isEliminated
-              ? '💀 已爆牌淘汰'
+              ? isFlat
+                ? '已爆牌淘汰'
+                : '💀 已爆牌淘汰'
               : !p.isConnected
-              ? '离线托管中'
-              : isTurn
-              ? '⏳ 思考出牌...'
-              : `${p.score} 分`}
+                ? '离线托管中'
+                : isTurn
+                  ? isFlat
+                    ? '思考出牌...'
+                    : '⏳ 思考出牌...'
+                  : `${p.score} 分`}
           </span>
           {p.visibleBackFaces && p.visibleBackFaces.length > 0 ? (
             <span
@@ -402,29 +436,33 @@ export const GameTable: React.FC<GameTableProps> = ({
   // 计算顶部状态提示文案
   let statusBannerText = '';
   if (viewer?.isEliminated) {
-    statusBannerText = '💀 你已触发爆牌淘汰，正在观战本局...';
+    statusBannerText = isFlat
+      ? '你已触发爆牌淘汰，正在观战本局'
+      : '💀 你已触发爆牌淘汰，正在观战本局...';
   } else if (view.phase === 'AWAITING_INTERACTION' && view.table.pendingInteraction) {
     const actor = view.players.find(
       (p) => p.id === view.table.pendingInteraction?.actorPlayerId
     );
     statusBannerText =
       actor?.id === view.viewerId
-        ? '👆 请在弹窗中完成确认操作'
-        : `⏳ 等待【${actor?.nickname ?? '玩家'}】做出选择...`;
+        ? isFlat
+          ? '请在弹窗中完成确认操作'
+          : '👆 请在弹窗中完成确认操作'
+        : `等待【${actor?.nickname ?? '玩家'}】做出选择...`;
   } else if (isMyTurn) {
     if (view.table.pendingDrawStack > 0) {
       statusBannerText =
         view.legalCardIds.length > 0
-          ? `⚡ 你的回合：可打出高亮罚牌继续叠加 (+${view.table.pendingDrawStack})，或点击摸牌堆受罚`
-          : `⚡ 你的回合：无牌可叠，请点击摸牌堆摸 +${view.table.pendingDrawStack} 张牌`;
+          ? `你的回合：可打出高亮罚牌继续叠加 (+${view.table.pendingDrawStack})，或点摸牌堆受罚`
+          : `你的回合：无牌可叠，请点击摸牌堆摸 +${view.table.pendingDrawStack} 张牌`;
     } else if (view.canPass) {
-      statusBannerText = '✨ 摸到了可出的牌！点击高亮牌立即打出，或点下方「保留并过牌」';
+      statusBannerText = '摸到了可出的牌！点击高亮牌立即打出，或点「保留并过牌」';
     } else if (view.legalCardIds.length > 0) {
       statusBannerText = requireTwoStep
-        ? '🟢 你的回合：单击抽起预览，再次点击或向上轻划打出'
-        : '🟢 你的回合：点击高亮手牌即可打出（或点摸牌堆摸牌）';
+        ? '你的回合：单击抽起预览，再次点击或向上轻划打出'
+        : '你的回合：点击高亮手牌即可打出（或点摸牌堆摸牌）';
     } else {
-      statusBannerText = '🟡 你的回合：当前无匹配手牌，请点击中央摸牌堆摸牌';
+      statusBannerText = '你的回合：当前无匹配手牌，请点击摸牌堆摸牌';
     }
   } else {
     statusBannerText = `等待【${currentPlayer?.nickname ?? '对手'}】出牌 ${
@@ -437,10 +475,16 @@ export const GameTable: React.FC<GameTableProps> = ({
     sortedHand.length <= 7
       ? -8
       : sortedHand.length <= 12
-      ? -22
-      : sortedHand.length <= 18
-      ? -34
-      : -44;
+        ? -22
+        : sortedHand.length <= 18
+          ? -34
+          : -44;
+
+  // 仅当玩家处于「经典原版风格 + 默认跟随玩法配色」时才套用联名包原生背景渐变
+  const shouldUseCollabGradient =
+    appearance.uiStyle === 'original' &&
+    appearance.activeColorMode === 'default' &&
+    Boolean(collabSpec);
 
   return (
     <div
@@ -449,7 +493,9 @@ export const GameTable: React.FC<GameTableProps> = ({
         {
           '--active-color': activeColorMeta.bg,
           '--active-glow': activeColorMeta.glow,
-          ...(collabSpec ? { background: collabSpec.theme.tableGradient } : {}),
+          ...(shouldUseCollabGradient && collabSpec
+            ? { background: collabSpec.theme.tableGradient }
+            : {}),
         } as React.CSSProperties
       }
       onClick={() => setSelectedCardId(null)}
@@ -470,53 +516,100 @@ export const GameTable: React.FC<GameTableProps> = ({
           ) : null}
           <button
             type="button"
-            className="tiny-pill-btn"
+            className="tiny-pill-btn inline-icon-btn"
+            title="随时查阅当前与全部 UNO 规则"
+            onClick={onOpenRulebook}
+          >
+            {isFlat ? <FlatBookIcon size={14} /> : null}
+            <span>{isFlat ? '规则' : '📖 规则'}</span>
+          </button>
+          <button
+            type="button"
+            className="tiny-pill-btn inline-icon-btn"
+            title="切换原版/扁平风格与房间配色"
+            onClick={onOpenAppearance}
+          >
+            {isFlat ? <FlatPaletteIcon size={14} /> : null}
+            <span>{isFlat ? '外观' : '🎨 外观'}</span>
+          </button>
+          <button
+            type="button"
+            className="tiny-pill-btn inline-icon-btn"
             title="切换出牌确认方式"
             onClick={onCycleConfirmMode}
           >
-            {requireTwoStep ? '👆 二次确认' : '⚡ 单击秒出'}
-          </button>
-          <button type="button" className="tiny-pill-btn" onClick={onToggleSound}>
-            {soundMuted ? '🔇' : '🔊'}
+            {isFlat ? <FlatTouchIcon size={14} /> : null}
+            <span>
+              {isFlat
+                ? requireTwoStep
+                  ? '二次确认'
+                  : '单击秒出'
+                : requireTwoStep
+                  ? '👆 二次确认'
+                  : '⚡ 单击秒出'}
+            </span>
           </button>
           <button
             type="button"
-            className="tiny-pill-btn hide-on-pc"
+            className="tiny-pill-btn inline-icon-btn"
+            onClick={onToggleSound}
+            title={soundMuted ? '开启音效' : '静音'}
+          >
+            {isFlat ? (
+              soundMuted ? (
+                <FlatVolumeOffIcon size={15} />
+              ) : (
+                <FlatVolumeOnIcon size={15} />
+              )
+            ) : soundMuted ? (
+              '🔇'
+            ) : (
+              '🔊'
+            )}
+          </button>
+          <button
+            type="button"
+            className="tiny-pill-btn inline-icon-btn hide-on-pc"
             onClick={() => setShowControlsDrawer(true)}
           >
-            🤖 托管/音效
+            {isFlat ? <FlatBotIcon size={14} /> : null}
+            <span>{isFlat ? '托管' : '🤖 托管'}</span>
           </button>
           <button
             type="button"
-            className="tiny-pill-btn"
+            className="tiny-pill-btn inline-icon-btn"
             onClick={() => setShowInviteDrawer(true)}
           >
-            📡 邀请
+            {isFlat ? <FlatInviteIcon size={14} /> : null}
+            <span>{isFlat ? '邀请' : '📡 邀请'}</span>
           </button>
           <button
             type="button"
-            className="tiny-pill-btn hide-on-mobile"
+            className="tiny-pill-btn inline-icon-btn hide-on-mobile"
             onClick={() => setShowLogSidebar((v) => !v)}
           >
-            📜 战况
+            {isFlat ? <FlatLogIcon size={14} /> : null}
+            <span>{isFlat ? '战况' : '📜 战况'}</span>
           </button>
           {isHost ? (
             <>
               <button
                 type="button"
-                className="tiny-pill-btn hide-on-pc"
+                className="tiny-pill-btn inline-icon-btn hide-on-pc"
                 onClick={() => setShowHostDrawer(true)}
               >
-                🛡️ 管理
+                {isFlat ? <FlatSettingsIcon size={14} /> : null}
+                <span>{isFlat ? '管理' : '🛡️ 管理'}</span>
               </button>
               <button
                 type="button"
-                className="tiny-pill-btn"
+                className="tiny-pill-btn inline-icon-btn"
                 onClick={() =>
                   onAction({ type: 'RETURN_TO_LOBBY', actorId: view.viewerId })
                 }
               >
-                🏠 大厅
+                {isFlat ? <FlatHomeIcon size={14} /> : null}
+                <span>{isFlat ? '大厅' : '🏠 大厅'}</span>
               </button>
             </>
           ) : null}
@@ -525,7 +618,7 @@ export const GameTable: React.FC<GameTableProps> = ({
 
       <div className="table-stage">
         <div className="table-arena">
-          {/* 1A. 手机端顶部紧凑对手条 (< 960px 显示) */}
+          {/* 1A. 手机端（含竖屏与短高度横屏）顶部紧凑对手条 */}
           <section
             className="mobile-opponents-strip"
             onClick={(e) => e.stopPropagation()}
@@ -533,19 +626,19 @@ export const GameTable: React.FC<GameTableProps> = ({
             {opponents.map(renderOpponentBadge)}
           </section>
 
-          {/* 1B. PC 端环绕顶弧对手 (>= 960px 显示) */}
+          {/* 1B. PC 端环绕顶弧对手 */}
           <div className="pc-ring-top" onClick={(e) => e.stopPropagation()}>
             {ringSlots.top.map(renderOpponentBadge)}
           </div>
 
-          {/* 2. 中央牌桌核心区（PC 端左右两侧嵌入左弧/右弧对手） */}
+          {/* 2. 中央牌桌核心区（PC 端左右嵌入对手弧；手机横屏右侧嵌入拇指热区） */}
           <div className="arena-middle-row">
             <div className="pc-ring-side pc-ring-left" onClick={(e) => e.stopPropagation()}>
               {ringSlots.left.map(renderOpponentBadge)}
             </div>
 
             <div className="center-felt" onClick={(e) => e.stopPropagation()}>
-              {/* 动态顺/逆时针光环 */}
+              {/* 动态顺/逆时针环 */}
               <div
                 className={`direction-orbit ${
                   view.table.direction === 1 ? 'is-cw' : 'is-ccw'
@@ -563,6 +656,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                 selfHandCount={rawHand.length}
                 mercyLimit={view.houseRules.mercyLimit}
                 selfEliminated={Boolean(viewer?.isEliminated)}
+                uiStyle={uiStyle}
               />
 
               <div className="status-banner-pill">{statusBannerText}</div>
@@ -593,7 +687,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                   <span className="pile-caption">摸牌堆 [D]</span>
                 </div>
 
-                {/* 弃牌堆（外圈包裹当前激活色光环） */}
+                {/* 弃牌堆（外圈包裹当前激活色提示） */}
                 <div className="pile-slot">
                   <div className="discard-halo">
                     {view.topDiscard ? (
@@ -628,7 +722,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                         onAction({ type: 'CALL_UNO', actorId: view.viewerId });
                       }}
                     >
-                      🔥 抢喊 UNO! <small>[Space]</small>
+                      {isFlat ? '抢喊 UNO!' : '🔥 抢喊 UNO!'} <small>[Space]</small>
                     </button>
                   ) : null}
 
@@ -648,13 +742,108 @@ export const GameTable: React.FC<GameTableProps> = ({
                           });
                         }}
                       >
-                        🚨 抓【{offender?.nickname ?? '对手'}】漏喊 UNO! (+2)
+                        {isFlat
+                          ? `抓【${offender?.nickname ?? '对手'}】漏喊 (+2)`
+                          : `🚨 抓【${offender?.nickname ?? '对手'}】漏喊 UNO! (+2)`}
                       </button>
                     );
                   })}
                 </div>
               ) : null}
             </div>
+
+            {/* 手机横屏专属右侧拇指快捷操作区（竖屏与 PC 自动隐藏） */}
+            <aside
+              className="landscape-thumb-dock"
+              onClick={(e) => e.stopPropagation()}
+              aria-label="横屏快捷操作区"
+            >
+              {view.canPass ? (
+                <button
+                  type="button"
+                  className="thumb-dock-btn is-pass"
+                  onClick={() =>
+                    onAction({ type: 'PASS_AFTER_DRAW', actorId: view.viewerId })
+                  }
+                >
+                  保留过牌
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={`thumb-dock-btn is-draw ${
+                    view.canDraw ? 'is-ready' : ''
+                  }`}
+                  disabled={!view.canDraw}
+                  onClick={() => {
+                    if (!view.canDraw) return;
+                    triggerHaptic(
+                      view.table.pendingDrawStack > 0 ? 'penalty' : 'tap'
+                    );
+                    onAction({ type: 'DRAW_CARD', actorId: view.viewerId });
+                  }}
+                >
+                  {view.table.pendingDrawStack > 0 && view.canDraw
+                    ? `受罚 +${view.table.pendingDrawStack}`
+                    : '摸牌'}
+                </button>
+              )}
+
+              {view.canCallUno ? (
+                <button
+                  type="button"
+                  className="thumb-dock-btn is-uno-alert"
+                  onClick={() => {
+                    triggerHaptic('uno');
+                    onAction({ type: 'CALL_UNO', actorId: view.viewerId });
+                  }}
+                >
+                  UNO!
+                </button>
+              ) : rawHand.length === 2 && isMyTurn ? (
+                <button
+                  type="button"
+                  className={`thumb-dock-btn is-pre-uno ${
+                    preSayUno ? 'is-active' : ''
+                  }`}
+                  onClick={() => setPreSayUno((v) => !v)}
+                >
+                  {preSayUno ? '已预喊UNO' : '预喊UNO'}
+                </button>
+              ) : null}
+
+              {view.catchablePlayerIds.length > 0 ? (
+                <button
+                  type="button"
+                  className="thumb-dock-btn is-catch-alert"
+                  onClick={() => {
+                    triggerHaptic('uno');
+                    onAction({
+                      type: 'CATCH_UNO',
+                      actorId: view.viewerId,
+                      targetPlayerId: view.catchablePlayerIds[0],
+                    });
+                  }}
+                >
+                  抓漏喊+2
+                </button>
+              ) : null}
+
+              <button
+                type="button"
+                className="thumb-dock-btn is-sort inline-icon-btn"
+                onClick={handleCycleSortMode}
+              >
+                {isFlat ? <FlatSortCardsIcon size={13} /> : null}
+                <span>
+                  {sortMode === 'color'
+                    ? '按色理牌'
+                    : sortMode === 'value'
+                      ? '按数理牌'
+                      : '发牌序'}
+                </span>
+              </button>
+            </aside>
 
             <div className="pc-ring-side pc-ring-right" onClick={(e) => e.stopPropagation()}>
               {ringSlots.right.map(renderOpponentBadge)}
@@ -693,7 +882,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                 <span className="hand-Idle-hint">
                   {viewer?.avatar} {viewer?.nickname} · 手牌 {rawHand.length} 张 · 积分{' '}
                   {viewer?.score ?? 0}
-                  {viewer?.isHosted ? ' · 🎮 托管中' : ''}
+                  {viewer?.isHosted ? (isFlat ? ' · 托管中' : ' · 🎮 托管中') : ''}
                   {viewer?.shieldCount && viewer.shieldCount > 0
                     ? ` · 🛡️×${viewer.shieldCount}`
                     : ''}
@@ -706,26 +895,34 @@ export const GameTable: React.FC<GameTableProps> = ({
               <div className="toolbar-group">
                 <button
                   type="button"
-                  className={`tool-chip ${sortMode === 'color' ? 'is-active' : ''}`}
+                  className={`tool-chip inline-icon-btn ${
+                    sortMode === 'color' ? 'is-active' : ''
+                  }`}
                   onClick={() =>
                     onChangeSortMode(sortMode === 'color' ? 'deal' : 'color')
                   }
                 >
-                  🎨 按色理牌
+                  {isFlat ? <FlatSortCardsIcon size={13} /> : null}
+                  <span>{isFlat ? '按色理牌' : '🎨 按色理牌'}</span>
                 </button>
                 <button
                   type="button"
-                  className={`tool-chip ${sortMode === 'value' ? 'is-active' : ''}`}
+                  className={`tool-chip inline-icon-btn ${
+                    sortMode === 'value' ? 'is-active' : ''
+                  }`}
                   onClick={() =>
                     onChangeSortMode(sortMode === 'value' ? 'deal' : 'value')
                   }
                 >
-                  🔢 按数理牌
+                  {isFlat ? <FlatSortCardsIcon size={13} /> : null}
+                  <span>{isFlat ? '按数理牌' : '🔢 按数理牌'}</span>
                 </button>
                 {rawHand.length >= 12 ? (
                   <button
                     type="button"
-                    className={`tool-chip hide-on-pc ${twoRowHand ? 'is-active' : ''}`}
+                    className={`tool-chip hide-on-pc hide-on-landscape ${
+                      twoRowHand ? 'is-active' : ''
+                    }`}
                     onClick={() => setTwoRowHand((v) => !v)}
                   >
                     {twoRowHand ? '══ 单排滑轨' : '☷ 双排平铺'}
@@ -742,7 +939,11 @@ export const GameTable: React.FC<GameTableProps> = ({
                     }`}
                     onClick={() => setPreSayUno((v) => !v)}
                   >
-                    📣 {preSayUno ? '已开启出牌喊 UNO!' : '预喊 UNO'}
+                    {isFlat
+                      ? preSayUno
+                        ? '已开启出牌喊 UNO!'
+                        : '预喊 UNO'
+                      : `📣 ${preSayUno ? '已开启出牌喊 UNO!' : '预喊 UNO'}`}
                   </button>
                 ) : null}
 
@@ -754,13 +955,13 @@ export const GameTable: React.FC<GameTableProps> = ({
                       onAction({ type: 'PASS_AFTER_DRAW', actorId: view.viewerId })
                     }
                   >
-                    ⏭️ 保留手牌过牌 [D]
+                    {isFlat ? '保留手牌过牌 [D]' : '⏭️ 保留手牌过牌 [D]'}
                   </button>
                 ) : null}
               </div>
             </div>
 
-            {/* 手牌排列容器：PC 弹性弧形单排 / 手机支持横向惯性滑轨与双排折叠 */}
+            {/* 手牌排列容器：PC 弹性弧形单排 / 手机支持横向惯性滑轨与竖屏双排折叠 */}
             <div
               className={`hand-cards-scroller ${
                 twoRowHand ? 'is-two-row-mobile' : 'is-rail-mobile'
@@ -809,7 +1010,10 @@ export const GameTable: React.FC<GameTableProps> = ({
           >
             {renderBotAudioControls()}
             {isHost ? renderHostControlPanel() : null}
-            <h4>📜 实时战况动态</h4>
+            <h4 className="inline-icon-heading">
+              {isFlat ? <FlatLogIcon size={15} /> : null}
+              <span>{isFlat ? '实时战况动态' : '📜 实时战况动态'}</span>
+            </h4>
             <div className="event-log-list">
               {[...view.eventLog].reverse().map((ev) => (
                 <div key={ev.id} className={`event-item event-${ev.type.toLowerCase()}`}>
@@ -818,7 +1022,7 @@ export const GameTable: React.FC<GameTableProps> = ({
               ))}
             </div>
             <div className="hotkey-guide">
-              <h5>⌨️ PC 键盘快捷键</h5>
+              <h5>{isFlat ? 'PC 键盘快捷键' : '⌨️ PC 键盘快捷键'}</h5>
               <div>
                 <kbd>Space</kbd> 抢喊 UNO / 抓漏喊
               </div>
@@ -836,7 +1040,7 @@ export const GameTable: React.FC<GameTableProps> = ({
         ) : null}
       </div>
 
-      {/* 手机端房主管理底部抽屉 */}
+      {/* 手机端房主管理抽屉 */}
       {isHost && showHostDrawer ? (
         <div
           className="modal-backdrop"
@@ -847,7 +1051,7 @@ export const GameTable: React.FC<GameTableProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="sheet-handle" />
-            <h3>🛡️ 房主控场管理</h3>
+            <h3>{isFlat ? '房主控场管理' : '🛡️ 房主控场管理'}</h3>
             {renderHostControlPanel()}
             <button
               type="button"
@@ -871,7 +1075,7 @@ export const GameTable: React.FC<GameTableProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="sheet-handle" />
-            <h3>🎛️ 音效与托管控制</h3>
+            <h3>{isFlat ? '音效与托管控制' : '🎛️ 音效与托管控制'}</h3>
             {renderBotAudioControls()}
             <button
               type="button"
@@ -888,6 +1092,7 @@ export const GameTable: React.FC<GameTableProps> = ({
       <InteractionModal
         view={view}
         hostInfo={hostInfo}
+        uiStyle={uiStyle}
         showInviteDrawer={showInviteDrawer}
         onCloseInviteDrawer={() => setShowInviteDrawer(false)}
         onAction={onAction}

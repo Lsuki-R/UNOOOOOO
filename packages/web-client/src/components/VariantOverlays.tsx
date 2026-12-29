@@ -1,4 +1,5 @@
 import React from 'react';
+import { UiStyleMode } from '../utils/appearanceTheme';
 
 export interface ColorOptionItem {
   id: string;
@@ -44,95 +45,42 @@ export const SideAwareColorPicker: React.FC<SideAwareColorPickerProps> = ({
   const options = side === 'dark' ? DARK_COLOR_OPTIONS : LIGHT_COLOR_OPTIONS;
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 9500,
-        background: 'rgba(2, 6, 23, 0.72)',
-        display: 'flex',
-        alignItems: 'flex-end',
-        justifyContent: 'center',
-        padding: '16px',
-      }}
-    >
+    <div className="modal-backdrop variant-picker-backdrop">
       <div
-        style={{
-          width: '100%',
-          maxWidth: '420px',
-          borderRadius: '18px',
-          padding: '18px',
-          background: side === 'dark' ? '#1e1b4b' : '#0f172a',
-          border:
-            side === 'dark'
-              ? '1px solid rgba(168, 85, 247, 0.45)'
-              : '1px solid rgba(148, 163, 184, 0.25)',
-          boxShadow: '0 -10px 30px rgba(0, 0, 0, 0.45)',
-          color: '#f8fafc',
-        }}
+        className={`modal-sheet variant-picker-sheet ${
+          side === 'dark' ? 'is-dark-side' : ''
+        }`}
       >
-        <div style={{ fontSize: '16px', fontWeight: 700, marginBottom: '4px' }}>
-          {title}
-        </div>
-        {subtitle && (
-          <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '14px' }}>
-            {subtitle}
-          </div>
-        )}
+        <div className="sheet-handle" />
+        <div className="variant-picker-title">{title}</div>
+        {subtitle ? (
+          <div className="variant-picker-subtitle">{subtitle}</div>
+        ) : null}
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-            gap: '10px',
-            marginTop: subtitle ? '0' : '12px',
-          }}
-        >
+        <div className="side-color-options-grid">
           {options.map((opt, idx) => (
             <button
               key={opt.id}
               type="button"
+              className="side-color-option-btn"
+              style={{ '--swatch-hex': opt.hex } as React.CSSProperties}
               onClick={() => onSelectColor(opt.id)}
-              style={{
-                padding: '14px 12px',
-                borderRadius: '12px',
-                border: '2px solid rgba(255,255,255,0.22)',
-                background: opt.hex,
-                color: '#ffffff',
-                fontWeight: 700,
-                fontSize: '14px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                textShadow: '0 1px 2px rgba(0,0,0,0.4)',
-              }}
             >
               <span>{opt.label}</span>
-              <span style={{ opacity: 0.75, fontSize: '11px' }}>[{idx + 1}]</span>
+              <span className="side-color-hotkey">[{idx + 1}]</span>
             </button>
           ))}
         </div>
 
-        {onCancel && (
+        {onCancel ? (
           <button
             type="button"
+            className="secondary-btn full-width-btn"
             onClick={onCancel}
-            style={{
-              marginTop: '12px',
-              width: '100%',
-              padding: '9px',
-              borderRadius: '10px',
-              border: '1px solid rgba(148, 163, 184, 0.25)',
-              background: 'transparent',
-              color: '#cbd5e1',
-              fontSize: '13px',
-              cursor: 'pointer',
-            }}
           >
             取消
           </button>
-        )}
+        ) : null}
       </div>
     </div>
   );
@@ -167,88 +115,34 @@ export const TargetPlayerPickerModal: React.FC<TargetPlayerPickerModalProps> = (
   const activeCandidates = candidates.filter((c) => !c.eliminated);
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 9500,
-        background: 'rgba(2, 6, 23, 0.75)',
-        display: 'flex',
-        alignItems: 'flex-end',
-        justifyContent: 'center',
-        padding: '16px',
-      }}
-    >
-      <div
-        style={{
-          width: '100%',
-          maxWidth: '420px',
-          borderRadius: '18px',
-          padding: '18px',
-          background: '#0f172a',
-          border: '1px solid rgba(245, 158, 11, 0.45)',
-          color: '#f8fafc',
-        }}
-      >
-        <div style={{ fontSize: '16px', fontWeight: 700, marginBottom: '12px' }}>
-          {title}
-        </div>
+    <div className="modal-backdrop variant-picker-backdrop">
+      <div className="modal-sheet variant-picker-sheet is-swap-target">
+        <div className="sheet-handle" />
+        <div className="variant-picker-title">{title}</div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div className="swap-candidates-list">
           {activeCandidates.map((p) => (
             <button
               key={p.id}
               type="button"
+              className="swap-candidate-btn"
               onClick={() => onSelectTarget(p.id)}
-              style={{
-                padding: '12px 14px',
-                borderRadius: '10px',
-                border: '1px solid rgba(148, 163, 184, 0.28)',
-                background: 'rgba(30, 41, 59, 0.85)',
-                color: '#f1f5f9',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                cursor: 'pointer',
-                fontSize: '14px',
-              }}
             >
-              <span style={{ fontWeight: 600 }}>{p.nickname}</span>
-              <span
-                style={{
-                  padding: '2px 8px',
-                  borderRadius: '999px',
-                  background: 'rgba(245, 158, 11, 0.2)',
-                  color: '#fcd34d',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                }}
-              >
-                持有 {p.cardCount} 张牌
-              </span>
+              <span className="swap-candidate-name">{p.nickname}</span>
+              <span className="swap-candidate-count">持有 {p.cardCount} 张牌</span>
             </button>
           ))}
         </div>
 
-        {onCancel && (
+        {onCancel ? (
           <button
             type="button"
+            className="secondary-btn full-width-btn"
             onClick={onCancel}
-            style={{
-              marginTop: '12px',
-              width: '100%',
-              padding: '9px',
-              borderRadius: '10px',
-              border: '1px solid rgba(148, 163, 184, 0.25)',
-              background: 'transparent',
-              color: '#cbd5e1',
-              fontSize: '13px',
-              cursor: 'pointer',
-            }}
           >
             取消
           </button>
-        )}
+        ) : null}
       </div>
     </div>
   );
@@ -262,6 +156,7 @@ export interface VariantStatusBannerProps {
   selfHandCount: number;
   mercyLimit?: number;
   selfEliminated?: boolean;
+  uiStyle?: UiStyleMode;
 }
 
 /**
@@ -287,85 +182,39 @@ export const VariantStatusBanner: React.FC<VariantStatusBannerProps> = ({
   }
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: '8px',
-        padding: '6px 10px',
-      }}
-    >
-      {isFlip && (
+    <div className="variant-status-banner">
+      {isFlip ? (
         <span
-          style={{
-            padding: '4px 12px',
-            borderRadius: '999px',
-            fontSize: '12px',
-            fontWeight: 700,
-            background:
-              currentSide === 'dark'
-                ? 'linear-gradient(90deg, #6b21a8, #be185d)'
-                : 'linear-gradient(90deg, #0284c7, #2563eb)',
-            color: '#ffffff',
-            boxShadow: '0 2px 10px rgba(0,0,0,0.3)',
-          }}
+          className={`variant-pill variant-pill--side ${
+            currentSide === 'dark' ? 'is-dark' : 'is-light'
+          }`}
         >
           {currentSide === 'dark' ? '黑暗面 DARK SIDE' : '光明面 LIGHT SIDE'}
         </span>
-      )}
+      ) : null}
 
-      {pendingDrawCount > 0 && (
-        <span
-          style={{
-            padding: '4px 12px',
-            borderRadius: '999px',
-            fontSize: '12px',
-            fontWeight: 800,
-            background: 'rgba(220, 38, 38, 0.9)',
-            color: '#ffffff',
-            border: '1px solid #fca5a5',
-          }}
-        >
+      {pendingDrawCount > 0 ? (
+        <span className="variant-pill variant-pill--penalty">
           累计罚牌 +{pendingDrawCount}
           {activePenaltyTier > 0 ? `（需 ≥ +${activePenaltyTier} 叠加）` : ''}
         </span>
-      )}
+      ) : null}
 
-      {isNoMercy && selfEliminated && (
-        <span
-          style={{
-            padding: '4px 12px',
-            borderRadius: '999px',
-            fontSize: '12px',
-            fontWeight: 700,
-            background: 'rgba(71, 85, 105, 0.85)',
-            color: '#e2e8f0',
-          }}
-        >
+      {isNoMercy && selfEliminated ? (
+        <span className="variant-pill variant-pill--eliminated">
           已爆牌出局（观战中）
         </span>
-      )}
+      ) : null}
 
-      {nearMercyDanger && (
+      {nearMercyDanger ? (
         <span
-          style={{
-            padding: '4px 12px',
-            borderRadius: '999px',
-            fontSize: '12px',
-            fontWeight: 700,
-            background:
-              selfHandCount >= mercyLimit - 3
-                ? 'rgba(239, 68, 68, 0.28)'
-                : 'rgba(245, 158, 11, 0.22)',
-            color: selfHandCount >= mercyLimit - 3 ? '#fca5a5' : '#fcd34d',
-            border: '1px solid rgba(239, 68, 68, 0.5)',
-          }}
+          className={`variant-pill variant-pill--mercy ${
+            selfHandCount >= mercyLimit - 3 ? 'is-critical' : ''
+          }`}
         >
           爆牌警报：{selfHandCount} / {mercyLimit} 张（满 {mercyLimit} 张直接淘汰）
         </span>
-      )}
+      ) : null}
     </div>
   );
 };

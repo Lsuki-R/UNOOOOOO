@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -116,6 +117,11 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(STATE_SPLASH_DISMISSED, splashDismissed)
         super.onSaveInstanceState(outState)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // 横竖屏无损旋转：保持当前 ScrollView、输入内容与后台开服绑定，不销毁重建亦不重弹启动封面
     }
 
     override fun onStart() {
@@ -284,7 +290,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val badge = TextView(this).apply {
-            text = "UNO PARTY · v1.1.0"
+            text = "UNO PARTY · v1.2.0"
             textSize = 10.5f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.parseColor("#FDE047"))

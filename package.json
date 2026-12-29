@@ -14,7 +14,7 @@
     "start:tunnel": "pnpm build && pnpm --filter @uno-party/pc-host start:tunnel",
     "dev:host": "pnpm build:core && pnpm --filter @uno-party/pc-host dev",
     "dev:web": "pnpm --filter @uno-party/web-client dev",
-    "test": "pnpm --filter @uno-party/game-core test",
+    "test": "pnpm --filter @uno-party/game-core test && pnpm --filter @uno-party/web-client test",
     "typecheck": "pnpm build:core && pnpm --filter @uno-party/game-core typecheck && pnpm --filter @uno-party/pc-host typecheck && pnpm --filter @uno-party/web-client typecheck"
   },
   "devDependencies": {

@@ -1,5 +1,5 @@
 // packages/web-client/src/App.tsx
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ClientGameView,
   ClientToHostMessage,
@@ -8,10 +8,18 @@ import {
   HostNetworkInfo,
   HostToClientMessage,
 } from '@uno-party/game-core';
+import { AppearanceModal } from './components/AppearanceModal';
 import { GameTable } from './components/GameTable';
 import { LobbyScreen } from './components/LobbyScreen';
 import { RoomTerminatedOverlay } from './components/RoomTerminatedOverlay';
+import { RulebookModal } from './components/RulebookModal';
 import { WelcomeScreen } from './components/WelcomeScreen';
+import {
+  AppearanceSettings,
+  applyAppearanceToDocument,
+  loadAppearanceSettings,
+  saveAppearanceSettings,
+} from './utils/appearanceTheme';
 import { HandSortMode } from './utils/cardHelpers';
 import { triggerHaptic } from './utils/nativeBridge';
 import { soundFX } from './utils/sound';
@@ -68,12 +76,30 @@ export const App: React.FC = () => {
   const [soundMuted, setSoundMuted] = useState<boolean>(() => {
     const m = getSavedSoundMuted();
     soundFX.setMuted(m);
+    unoSfx.setMuted(m);
     return m;
   });
   const [confirmMode, setConfirmMode] = useState<ConfirmMode>(() =>
     getSavedConfirmMode()
   );
   const [sortMode, setSortMode] = useState<HandSortMode>('color');
+
+  // 玩家本地视觉风格（经典原版 / 简约扁平）与个人房间配色
+  const [appearance, setAppearance] = useState<AppearanceSettings>(() =>
+    loadAppearanceSettings()
+  );
+  const [showRulebook, setShowRulebook] = useState<boolean>(false);
+  const [showAppearance, setShowAppearance] = useState<boolean>(false);
+
+  useLayoutEffect(() => {
+    applyAppearanceToDocument(appearance);
+  }, [appearance]);
+
+  const handleChangeAppearance = useCallback((next: AppearanceSettings) => {
+    setAppearance(next);
+    saveAppearanceSettings(next);
+    applyAppearanceToDocument(next);
+  }, []);
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
@@ -392,6 +418,7 @@ export const App: React.FC = () => {
   // PC 键盘快捷键支持：Space (喊/抓 UNO)、D (摸牌/过牌)、S (理牌)、1~4 (选色)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (showRulebook || showAppearance) return;
       if (!view || terminated || view.phase === 'LOBBY') return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -470,7 +497,7 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [view, terminated, dispatchAction]);
+  }, [view, terminated, showRulebook, showAppearance, dispatchAction]);
 
   const handleToggleSound = () => {
     setSoundMuted((prev) => {
@@ -492,8 +519,8 @@ export const App: React.FC = () => {
         next === 'two-step'
           ? '已开启二次确认出牌（防滑屏误触）'
           : next === 'single'
-          ? '已切换为单击立即出牌'
-          : '已切换为按设备自动识别';
+            ? '已切换为单击立即出牌'
+            : '已切换为按设备自动识别';
       showToast(label);
       return next;
     });
@@ -548,7 +575,11 @@ export const App: React.FC = () => {
   return (
     <div className="app-viewport">
       {connStatus === 'DISCONNECTED' && wantsJoin && view && !terminated ? (
-        <div className="reconnect-toast">🔄 网络波动，正在自动重连并恢复手牌...</div>
+        <div className="reconnect-toast">
+          {appearance.uiStyle === 'flat'
+            ? '网络波动，正在自动重连并恢复手牌...'
+            : '🔄 网络波动，正在自动重连并恢复手牌...'}
+        </div>
       ) : null}
 
       {toastText ? <div className="floating-toast">{toastText}</div> : null}
@@ -559,6 +590,9 @@ export const App: React.FC = () => {
           initialAvatar={profile.avatar}
           connectionStatus={wantsJoin ? connStatus : 'DISCONNECTED'}
           errorText={errorText}
+          uiStyle={appearance.uiStyle}
+          onOpenRulebook={() => setShowRulebook(true)}
+          onOpenAppearance={() => setShowAppearance(true)}
           onSubmit={handleProfileSubmit}
         />
       ) : view.phase === 'LOBBY' ? (
@@ -567,6 +601,9 @@ export const App: React.FC = () => {
           hostInfo={hostInfo}
           soundMuted={soundMuted}
           playerToken={playerToken}
+          uiStyle={appearance.uiStyle}
+          onOpenRulebook={() => setShowRulebook(true)}
+          onOpenAppearance={() => setShowAppearance(true)}
           onShutdownSuccess={handleShutdownSuccess}
           onToggleSound={handleToggleSound}
           onEditProfile={() => setEditingProfile(true)}
@@ -582,6 +619,9 @@ export const App: React.FC = () => {
           confirmMode={confirmMode}
           sortMode={sortMode}
           playerToken={playerToken}
+          appearance={appearance}
+          onOpenRulebook={() => setShowRulebook(true)}
+          onOpenAppearance={() => setShowAppearance(true)}
           onShutdownSuccess={handleShutdownSuccess}
           onToggleSound={handleToggleSound}
           onCycleConfirmMode={handleCycleConfirmMode}
@@ -591,6 +631,24 @@ export const App: React.FC = () => {
           onToast={showToast}
         />
       )}
+
+      {/* 全模式规则说明书弹窗（任何阶段随时可开，不打断出牌） */}
+      <RulebookModal
+        open={showRulebook}
+        onClose={() => setShowRulebook(false)}
+        uiStyle={appearance.uiStyle}
+        currentModId={view?.modId}
+        currentHouseRules={view?.houseRules}
+      />
+
+      {/* 个人外观风格与房间配色面板（仅本地生效） */}
+      <AppearanceModal
+        open={showAppearance}
+        onClose={() => setShowAppearance(false)}
+        settings={appearance}
+        onChangeSettings={handleChangeAppearance}
+        onToast={showToast}
+      />
 
       <RoomTerminatedOverlay
         mode={terminated?.mode ?? null}

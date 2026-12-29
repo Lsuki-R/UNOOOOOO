@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import { UiStyleMode } from '../utils/appearanceTheme';
+import { FlatPowerIcon } from './FlatIcons';
 
 export interface ShutdownRoomButtonProps {
   playerToken: string;
   isHost: boolean;
+  uiStyle?: UiStyleMode;
   /** 关服请求成功后的回调（用于立即停用前端 WebSocket 自动重连） */
   onShutdownSuccess?: () => void;
 }
@@ -10,12 +13,14 @@ export interface ShutdownRoomButtonProps {
 export const ShutdownRoomButton: React.FC<ShutdownRoomButtonProps> = ({
   playerToken,
   isHost,
+  uiStyle = 'original',
   onShutdownSuccess,
 }) => {
   const [confirming, setConfirming] = useState(false);
   const [loading, setLoading] = useState(false);
   const [closed, setClosed] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const isFlat = uiStyle === 'flat';
 
   useEffect(() => {
     if (!confirming) return;
@@ -60,89 +65,46 @@ export const ShutdownRoomButton: React.FC<ShutdownRoomButtonProps> = ({
 
   if (closed) {
     return (
-      <div
-        style={{
-          position: 'fixed',
-          inset: 0,
-          zIndex: 9999,
-          background: 'rgba(15, 23, 42, 0.94)',
-          color: '#f8fafc',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '24px',
-          textAlign: 'center',
-        }}
-      >
-        <h2 style={{ fontSize: '22px', fontWeight: 700, marginBottom: '12px' }}>
-          房间与后台服务已安全关闭
-        </h2>
-        <p
-          style={{
-            color: '#94a3b8',
-            fontSize: '14px',
-            maxWidth: '380px',
-            lineHeight: 1.6,
-          }}
-        >
-          本机 Node.js 房间服务及穿透进程已退出，现在可以直接关闭此浏览器标签页。
+      <div className="terminated-overlay">
+        <h2>房间与后台服务已安全关闭</h2>
+        <p>
+          本机房间服务及穿透进程已退出，现在可以直接关闭此浏览器标签页。
         </p>
       </div>
     );
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+    <div className="shutdown-room-box">
+      <div className="shutdown-room-row">
         <button
           type="button"
           disabled={loading}
           onClick={handleClick}
-          style={{
-            flex: 1,
-            padding: '8px 12px',
-            borderRadius: '8px',
-            border: confirming
-              ? '1px solid #ef4444'
-              : '1px solid rgba(239, 68, 68, 0.45)',
-            background: confirming ? '#dc2626' : 'rgba(220, 38, 38, 0.14)',
-            color: confirming ? '#ffffff' : '#fca5a5',
-            fontWeight: 600,
-            fontSize: '12px',
-            cursor: loading ? 'not-allowed' : 'pointer',
-            transition: 'all 0.15s ease',
-          }}
+          className={`shutdown-room-btn ${confirming ? 'is-confirming' : ''}`}
         >
-          {loading
-            ? '正在关闭服务...'
-            : confirming
-              ? '确认关闭房间并退出进程？'
-              : '关闭房间并退出服务'}
+          {isFlat ? <FlatPowerIcon size={14} /> : null}
+          <span>
+            {loading
+              ? '正在关闭服务...'
+              : confirming
+                ? '确认关闭房间并退出进程？'
+                : '关闭房间并退出服务'}
+          </span>
         </button>
 
-        {confirming && !loading && (
+        {confirming && !loading ? (
           <button
             type="button"
+            className="shutdown-cancel-btn"
             onClick={() => setConfirming(false)}
-            style={{
-              padding: '8px 10px',
-              borderRadius: '8px',
-              border: '1px solid rgba(148, 163, 184, 0.3)',
-              background: 'transparent',
-              color: '#cbd5e1',
-              fontSize: '12px',
-              cursor: 'pointer',
-            }}
           >
             取消
           </button>
-        )}
+        ) : null}
       </div>
 
-      {errorMsg && (
-        <span style={{ color: '#f87171', fontSize: '12px' }}>{errorMsg}</span>
-      )}
+      {errorMsg ? <span className="shutdown-error-msg">{errorMsg}</span> : null}
     </div>
   );
 };

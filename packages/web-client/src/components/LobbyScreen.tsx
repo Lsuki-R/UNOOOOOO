@@ -8,7 +8,17 @@ import {
   HostNetworkInfo,
   HouseRules,
 } from '@uno-party/game-core';
+import { UiStyleMode } from '../utils/appearanceTheme';
 import { BotAndAudioControls } from './BotAndAudioControls';
+import {
+  FlatBookIcon,
+  FlatCloseIcon,
+  FlatPaletteIcon,
+  FlatPlusIcon,
+  FlatSettingsIcon,
+  FlatVolumeOffIcon,
+  FlatVolumeOnIcon,
+} from './FlatIcons';
 import { HostControlPanel } from './HostControlPanel';
 import { InvitePanel } from './InvitePanel';
 
@@ -17,6 +27,9 @@ interface LobbyScreenProps {
   hostInfo: HostNetworkInfo | null;
   soundMuted: boolean;
   playerToken: string;
+  uiStyle: UiStyleMode;
+  onOpenRulebook: () => void;
+  onOpenAppearance: () => void;
   onShutdownSuccess: () => void;
   onToggleSound: () => void;
   onEditProfile: () => void;
@@ -30,6 +43,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   hostInfo,
   soundMuted,
   playerToken,
+  uiStyle,
+  onOpenRulebook,
+  onOpenAppearance,
   onShutdownSuccess,
   onToggleSound,
   onEditProfile,
@@ -41,6 +57,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
   const viewer = view.players.find((p) => p.id === view.viewerId);
   const isHost = Boolean(viewer?.isHost);
+  const isFlat = uiStyle === 'flat';
   const rules = view.houseRules;
   const isClassicLike =
     view.modId === 'classic' ||
@@ -100,8 +117,43 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         </div>
 
         <div className="topbar-actions">
-          <button type="button" className="icon-btn" onClick={onToggleSound}>
-            {soundMuted ? '🔇 静音' : '🔊 音效'}
+          <button
+            type="button"
+            className="icon-btn inline-icon-btn"
+            onClick={onOpenRulebook}
+          >
+            {isFlat ? <FlatBookIcon size={15} /> : null}
+            <span>{isFlat ? '规则' : '📖 规则'}</span>
+          </button>
+          <button
+            type="button"
+            className="icon-btn inline-icon-btn"
+            onClick={onOpenAppearance}
+          >
+            {isFlat ? <FlatPaletteIcon size={15} /> : null}
+            <span>{isFlat ? '外观' : '🎨 外观'}</span>
+          </button>
+          <button
+            type="button"
+            className="icon-btn inline-icon-btn"
+            onClick={onToggleSound}
+          >
+            {isFlat ? (
+              soundMuted ? (
+                <FlatVolumeOffIcon size={15} />
+              ) : (
+                <FlatVolumeOnIcon size={15} />
+              )
+            ) : null}
+            <span>
+              {isFlat
+                ? soundMuted
+                  ? '静音'
+                  : '音效'
+                : soundMuted
+                  ? '🔇 静音'
+                  : '🔊 音效'}
+            </span>
           </button>
           <button type="button" className="icon-btn" onClick={onEditProfile}>
             {viewer?.avatar} 改名
@@ -109,28 +161,35 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         </div>
       </header>
 
-      {/* 手机竖屏专属三栏切换条 (PC >= 960px 自动隐藏并同屏双栏平铺) */}
+      {/* 手机竖屏专属三栏切换条 (PC 与手机横屏双栏时自动隐藏或全显) */}
       <nav className="lobby-mobile-tabs">
         <button
           type="button"
           className={`seg-tab ${mobileTab === 'SEATS' ? 'is-active' : ''}`}
           onClick={() => setMobileTab('SEATS')}
         >
-          👥 座位 ({view.players.length})
+          {isFlat ? `座位 (${view.players.length})` : `👥 座位 (${view.players.length})`}
         </button>
         <button
           type="button"
           className={`seg-tab ${mobileTab === 'RULES' ? 'is-active' : ''}`}
           onClick={() => setMobileTab('RULES')}
         >
-          ⚙️ 玩法与房规
+          {isFlat ? (
+            <>
+              <FlatSettingsIcon size={14} />
+              <span>玩法与房规</span>
+            </>
+          ) : (
+            '⚙️ 玩法与房规'
+          )}
         </button>
         <button
           type="button"
           className={`seg-tab ${mobileTab === 'INVITE' ? 'is-active' : ''}`}
           onClick={() => setMobileTab('INVITE')}
         >
-          📡 扫码与远程
+          {isFlat ? '扫码与远程' : '📡 扫码与远程'}
         </button>
       </nav>
 
@@ -139,18 +198,23 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           {/* 座位列表模块 */}
           <section
             className={`glass-panel lobby-section ${
-              mobileTab !== 'SEATS' ? 'hide-on-mobile' : ''
+              mobileTab !== 'SEATS' ? 'hide-on-mobile-portrait' : ''
             }`}
           >
             <div className="panel-header-row">
-              <h3>👥 牌桌座位 ({view.players.length}/10)</h3>
+              <h3>
+                {isFlat
+                  ? `牌桌座位 (${view.players.length}/10)`
+                  : `👥 牌桌座位 (${view.players.length}/10)`}
+              </h3>
               {isHost && view.players.length < 10 ? (
                 <button
                   type="button"
-                  className="secondary-btn"
+                  className="secondary-btn inline-icon-btn"
                   onClick={() => onHostControl({ command: 'ADD_BOT' })}
                 >
-                  🤖 + 添加 AI 机器人
+                  {isFlat ? <FlatPlusIcon size={14} /> : null}
+                  <span>{isFlat ? '添加 AI 机器人' : '🤖 + 添加 AI 机器人'}</span>
                 </button>
               ) : null}
             </div>
@@ -171,11 +235,21 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       {p.id === view.viewerId ? (
                         <span className="tag-pill tag-self">我</span>
                       ) : null}
-                      {p.isHost ? <span className="tag-pill tag-host">👑 房主</span> : null}
+                      {p.isHost ? (
+                        <span className="tag-pill tag-host">
+                          {isFlat ? '房主' : '👑 房主'}
+                        </span>
+                      ) : null}
                       {p.isBot ? <span className="tag-pill tag-bot">AI</span> : null}
                     </div>
                     <span className="seat-status">
-                      {p.isConnected ? '🟢 在线准备就绪' : '🟠 切后台/暂时离线（重连保留座位）'}
+                      {p.isConnected
+                        ? isFlat
+                          ? '在线准备就绪'
+                          : '🟢 在线准备就绪'
+                        : isFlat
+                          ? '暂时离线（重连保留座位）'
+                          : '🟠 切后台/暂时离线（重连保留座位）'}
                     </span>
                   </div>
                   {isHost && p.id !== view.viewerId ? (
@@ -191,7 +265,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         })
                       }
                     >
-                      ✕
+                      {isFlat ? <FlatCloseIcon size={14} /> : '✕'}
                     </button>
                   ) : null}
                 </div>
@@ -207,6 +281,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 selfId={view.viewerId}
                 playerToken={playerToken}
                 phase="lobby"
+                uiStyle={uiStyle}
                 players={view.players.map((p) => ({
                   id: p.id,
                   nickname: p.nickname,
@@ -230,6 +305,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             <BotAndAudioControls
               isHost={isHost}
               phase="lobby"
+              uiStyle={uiStyle}
+              soundMuted={soundMuted}
+              onToggleSound={onToggleSound}
               selfIsHosted={Boolean(viewer?.isHosted)}
               autoHostAfkEnabled={rules.autoHostAfk !== false}
               players={view.players.map((p) => ({
@@ -269,12 +347,22 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           {/* 玩法选择与细项房规模块 */}
           <section
             className={`glass-panel lobby-section ${
-              mobileTab !== 'RULES' ? 'hide-on-mobile' : ''
+              mobileTab !== 'RULES' ? 'hide-on-mobile-portrait' : ''
             }`}
           >
             <div className="panel-header-row">
-              <h3>🎴 玩法规则包与细项房规</h3>
-              {!isHost ? <span className="subtle-meta">仅房主可调整</span> : null}
+              <h3>{isFlat ? '玩法规则包与细项房规' : '🎴 玩法规则包与细项房规'}</h3>
+              <div className="panel-header-tools">
+                {!isHost ? <span className="subtle-meta">仅房主可调整</span> : null}
+                <button
+                  type="button"
+                  className="secondary-btn inline-icon-btn lobby-rulebook-btn"
+                  onClick={onOpenRulebook}
+                >
+                  {isFlat ? <FlatBookIcon size={14} /> : null}
+                  <span>{isFlat ? '规则说明书' : '📖 规则说明书'}</span>
+                </button>
+              </div>
             </div>
 
             <div className="mod-cards-grid">
@@ -292,7 +380,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       !m.available ? 'is-locked' : ''
                     }`}
                     style={
-                      collabSpec
+                      !isFlat && collabSpec
                         ? {
                             borderColor: selected
                               ? collabSpec.theme.accentHex
@@ -423,7 +511,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               {view.modId === 'no-mercy' ? (
                 <div className="rule-select-row">
                   <div>
-                    <strong>💥 慈悲爆牌淘汰线</strong>
+                    <strong>{isFlat ? '慈悲爆牌淘汰线' : '💥 慈悲爆牌淘汰线'}</strong>
                     <span>任一玩家手牌达到该张数立即爆牌出局，仅剩 1 名幸存者时直接判胜</span>
                   </div>
                   <div className="chip-group">
@@ -491,11 +579,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
         {/* 右侧邀请与公网穿透专栏 */}
         <aside
-          className={`lobby-side-col ${mobileTab !== 'INVITE' ? 'hide-on-mobile' : ''}`}
+          className={`lobby-side-col ${
+            mobileTab !== 'INVITE' ? 'hide-on-mobile-portrait' : ''
+          }`}
         >
           <InvitePanel
             hostInfo={hostInfo}
             isHost={isHost}
+            uiStyle={uiStyle}
             onHostControl={onHostControl}
             onToast={onToast}
           />
@@ -507,7 +598,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <>
             <span className="bottom-hint">
               {view.players.length < 2
-                ? '💡 独自测试可先点上方「+ 添加 AI 机器人」，或扫码邀朋友进房'
+                ? isFlat
+                  ? '独自测试可先点上方「添加 AI 机器人」，或扫码邀朋友进房'
+                  : '💡 独自测试可先点上方「+ 添加 AI 机器人」，或扫码邀朋友进房'
                 : `已就绪 ${view.players.length} 名玩家，随时可以发牌开局`}
             </span>
             <button
@@ -521,11 +614,17 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 })
               }
             >
-              🚀 开始发牌 ({view.players.length} 人局)
+              {isFlat
+                ? `开始发牌 (${view.players.length} 人局)`
+                : `🚀 开始发牌 (${view.players.length} 人局)`}
             </button>
           </>
         ) : (
-          <span className="bottom-hint">⏳ 已入座，正在等待房主开始牌局...</span>
+          <span className="bottom-hint">
+            {isFlat
+              ? '已入座，正在等待房主开始牌局...'
+              : '⏳ 已入座，正在等待房主开始牌局...'}
+          </span>
         )}
       </footer>
     </div>

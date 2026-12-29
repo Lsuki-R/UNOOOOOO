@@ -1,5 +1,5 @@
 // packages/web-client/src/components/InteractionModal.tsx
-// 手机端自动表现为底部大按钮抽屉 (Bottom Sheet)，PC 端表现为牌桌中央浮层
+// 手机竖屏表现为底部抽屉 (Bottom Sheet)，手机横屏表现为右侧宽幅紧凑抽屉，PC 端表现为中央浮层
 
 import React from 'react';
 import {
@@ -9,7 +9,9 @@ import {
   HostNetworkInfo,
   SelectableColor,
 } from '@uno-party/game-core';
+import { UiStyleMode } from '../utils/appearanceTheme';
 import { getColorMeta } from '../utils/cardHelpers';
+import { FlatHomeIcon, FlatRestartIcon } from './FlatIcons';
 import { InvitePanel } from './InvitePanel';
 import {
   SideAwareColorPicker,
@@ -19,6 +21,7 @@ import {
 interface InteractionModalProps {
   view: ClientGameView;
   hostInfo: HostNetworkInfo | null;
+  uiStyle?: UiStyleMode;
   showInviteDrawer: boolean;
   onCloseInviteDrawer: () => void;
   onAction: (action: GameAction) => void;
@@ -29,6 +32,7 @@ interface InteractionModalProps {
 export const InteractionModal: React.FC<InteractionModalProps> = ({
   view,
   hostInfo,
+  uiStyle = 'original',
   showInviteDrawer,
   onCloseInviteDrawer,
   onAction,
@@ -37,6 +41,7 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
 }) => {
   const viewer = view.players.find((p) => p.id === view.viewerId);
   const isHost = Boolean(viewer?.isHost);
+  const isFlat = uiStyle === 'flat';
   const pending = view.table.pendingInteraction;
 
   // 1. 牌局内随时呼出的扫码/远程链接抽屉
@@ -51,6 +56,7 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
           <InvitePanel
             hostInfo={hostInfo}
             isHost={isHost}
+            uiStyle={uiStyle}
             onHostControl={onHostControl}
             onToast={onToast}
           />
@@ -116,31 +122,41 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                     onAction({ type: 'START_NEXT_ROUND', actorId: view.viewerId })
                   }
                 >
-                  ▶️ 开始第 {view.roundNumber + 1} 局
+                  {isFlat
+                    ? `开始第 ${view.roundNumber + 1} 局`
+                    : `▶️ 开始第 ${view.roundNumber + 1} 局`}
                 </button>
               ) : (
                 <button
                   type="button"
-                  className="primary-btn primary-btn--large"
+                  className="primary-btn primary-btn--large inline-icon-btn"
                   onClick={() =>
                     onAction({ type: 'START_GAME', actorId: view.viewerId })
                   }
                 >
-                  🔄 原班人马再来一局
+                  {isFlat ? <FlatRestartIcon size={15} /> : null}
+                  <span>{isFlat ? '原班人马再来一局' : '🔄 原班人马再来一局'}</span>
                 </button>
               )}
               <button
                 type="button"
-                className="secondary-btn"
+                className="secondary-btn inline-icon-btn"
                 onClick={() =>
                   onAction({ type: 'RETURN_TO_LOBBY', actorId: view.viewerId })
                 }
               >
-                🏠 返回大厅调整房规 / 加人
+                {isFlat ? <FlatHomeIcon size={15} /> : null}
+                <span>
+                  {isFlat ? '返回大厅调整房规 / 加人' : '🏠 返回大厅调整房规 / 加人'}
+                </span>
               </button>
             </div>
           ) : (
-            <p className="waiting-host-tip">⏳ 等待房主开启下一局或返回大厅...</p>
+            <p className="waiting-host-tip">
+              {isFlat
+                ? '等待房主开启下一局或返回大厅...'
+                : '⏳ 等待房主开启下一局或返回大厅...'}
+            </p>
           )}
         </div>
       </div>
@@ -153,16 +169,22 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
   }
 
   if (pending.actorPlayerId !== view.viewerId) {
-    return null; // 其他人正在弹窗操作时，不在本家屏幕弹遮罩，仅由牌桌顶部状态条提示
+    return null;
   }
 
   if (pending.type === 'CHOOSE_COLOR') {
     const title =
       pending.reason === 'OPENING_WILD'
-        ? '🎨 开局万能牌：请指定起始颜色'
+        ? isFlat
+          ? '开局万能牌：请指定起始颜色'
+          : '🎨 开局万能牌：请指定起始颜色'
         : pending.reason === 'WILD_DRAW4'
-          ? '🎨 王牌 +4：请指定接下来的激活颜色'
-          : '🎨 请指定接下来的激活颜色';
+          ? isFlat
+            ? '王牌 +4：请指定接下来的激活颜色'
+            : '🎨 王牌 +4：请指定接下来的激活颜色'
+          : isFlat
+            ? '请指定接下来的激活颜色'
+            : '🎨 请指定接下来的激活颜色';
     const subtitle =
       pending.reason === 'OPENING_WILD'
         ? '开局首张底牌为万能牌，由你指定起始颜色并开始出牌'
@@ -195,7 +217,7 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
       <SideAwareColorPicker
         open
         side="light"
-        title="🎯 颜色轮盘：请盲选一种颜色"
+        title={isFlat ? '颜色轮盘：请盲选一种颜色' : '🎯 颜色轮盘：请盲选一种颜色'}
         subtitle="从摸牌堆连续翻牌直到出现该颜色的有色牌（万能牌不停），随后跳过你的出牌回合。PC 端可按 1~4 秒选。"
         onSelectColor={(color) =>
           onAction({
@@ -243,12 +265,16 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
       <div className="modal-backdrop">
         <div className="modal-sheet">
           <div className="sheet-handle" />
-          <h3>⚖️ 是否质疑【{offender?.nickname ?? '上家'}】的王牌 +4？</h3>
+          <h3>
+            {isFlat
+              ? `是否质疑【${offender?.nickname ?? '上家'}】的王牌 +4？`
+              : `⚖️ 是否质疑【${offender?.nickname ?? '上家'}】的王牌 +4？`}
+          </h3>
           <p className="challenge-desc">
             上家在桌面为{' '}
-            <strong style={{ color: priorMeta.accent }}>【{priorMeta.label}】</strong>{' '}
+            <strong style={{ color: priorMeta.bg }}>【{priorMeta.label}】</strong>{' '}
             时打出了 <strong>王牌 +4</strong>，并将颜色改为了{' '}
-            <strong style={{ color: declaredMeta.accent }}>【{declaredMeta.label}】</strong>。
+            <strong style={{ color: declaredMeta.bg }}>【{declaredMeta.label}】</strong>。
           </p>
           <ul className="challenge-rules-list">
             <li>
@@ -273,7 +299,7 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                 })
               }
             >
-              🔍 质疑他违规出 +4！
+              {isFlat ? '质疑他违规出 +4！' : '🔍 质疑他违规出 +4！'}
             </button>
             <button
               type="button"
@@ -286,13 +312,17 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                 })
               }
             >
-              😮‍💨 稳妥接受 +4 罚牌
+              {isFlat ? '稳妥接受 +4 罚牌' : '😮‍💨 稳妥接受 +4 罚牌'}
             </button>
           </div>
 
           {canStackPlus4 ? (
             <div className="stack-override-box">
-              <span>💡 你手牌中也有可叠加的王牌，可直接叠牌转嫁给下家：</span>
+              <span>
+                {isFlat
+                  ? '你手牌中也有可叠加的王牌，可直接叠牌转嫁给下家：'
+                  : '💡 你手牌中也有可叠加的王牌，可直接叠牌转嫁给下家：'}
+              </span>
               <div className="stack-quick-cards">
                 {(viewer?.hand ?? [])
                   .filter((c) => view.legalCardIds.includes(c.id))
@@ -310,7 +340,9 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
                         })
                       }
                     >
-                      ⚡ 直接叠出我的 +4（累计 +{view.table.pendingDrawStack + 4}）
+                      {isFlat
+                        ? `直接叠出我的 +4（累计 +${view.table.pendingDrawStack + 4}）`
+                        : `⚡ 直接叠出我的 +4（累计 +${view.table.pendingDrawStack + 4}）`}
                     </button>
                   ))}
               </div>
@@ -329,7 +361,7 @@ export const InteractionModal: React.FC<InteractionModalProps> = ({
       <div className="modal-backdrop">
         <div className="modal-sheet">
           <div className="sheet-handle" />
-          <h3>🎯 请选择一名目标玩家</h3>
+          <h3>{isFlat ? '请选择一名目标玩家' : '🎯 请选择一名目标玩家'}</h3>
           <div className="target-player-grid">
             {candidates.map((p) => (
               <button

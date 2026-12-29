@@ -1,11 +1,14 @@
 // packages/web-client/src/components/InvitePanel.tsx
 import React, { useState } from 'react';
 import { HostControlCommand, HostNetworkInfo } from '@uno-party/game-core';
+import { UiStyleMode } from '../utils/appearanceTheme';
 import { copyTextSafe } from '../utils/storage';
+import { FlatCopyIcon, FlatInviteIcon } from './FlatIcons';
 
 interface InvitePanelProps {
   hostInfo: HostNetworkInfo | null;
   isHost: boolean;
+  uiStyle?: UiStyleMode;
   onHostControl: (cmd: HostControlCommand) => void;
   onToast: (msg: string) => void;
 }
@@ -13,11 +16,13 @@ interface InvitePanelProps {
 export const InvitePanel: React.FC<InvitePanelProps> = ({
   hostInfo,
   isHost,
+  uiStyle = 'original',
   onHostControl,
   onToast,
 }) => {
   const [selectedLanIdx, setSelectedLanIdx] = useState(0);
   const [modeTab, setModeTab] = useState<'LAN' | 'TUNNEL'>('LAN');
+  const isFlat = uiStyle === 'flat';
 
   if (!hostInfo) {
     return (
@@ -39,7 +44,10 @@ export const InvitePanel: React.FC<InvitePanelProps> = ({
   return (
     <div className="invite-panel glass-panel">
       <div className="panel-header-row">
-        <h3>📡 邀请朋友进房</h3>
+        <h3 className="inline-icon-heading">
+          {isFlat ? <FlatInviteIcon size={16} /> : null}
+          <span>{isFlat ? '邀请朋友进房' : '📡 邀请朋友进房'}</span>
+        </h3>
         <span className="room-code-pill">房间 {hostInfo.roomId}</span>
       </div>
 
@@ -49,14 +57,14 @@ export const InvitePanel: React.FC<InvitePanelProps> = ({
           className={`seg-tab ${modeTab === 'LAN' ? 'is-active' : ''}`}
           onClick={() => setModeTab('LAN')}
         >
-          📶 同 Wi-Fi / 热点扫码
+          {isFlat ? '同 Wi-Fi / 热点扫码' : '📶 同 Wi-Fi / 热点扫码'}
         </button>
         <button
           type="button"
           className={`seg-tab ${modeTab === 'TUNNEL' ? 'is-active' : ''}`}
           onClick={() => setModeTab('TUNNEL')}
         >
-          🌐 异地公网远程
+          {isFlat ? '异地公网远程' : '🌐 异地公网远程'}
           {hostInfo.tunnelStatus === 'RUNNING' ? <span className="dot-online" /> : null}
         </button>
       </div>
@@ -88,10 +96,11 @@ export const InvitePanel: React.FC<InvitePanelProps> = ({
                 <code>{activeLan.url}</code>
                 <button
                   type="button"
-                  className="secondary-btn"
+                  className="secondary-btn inline-icon-btn"
                   onClick={() => handleCopyInvite(activeLan.url, '局域网')}
                 >
-                  复制链接
+                  {isFlat ? <FlatCopyIcon size={14} /> : null}
+                  <span>复制链接</span>
                 </button>
               </div>
               <p className="helper-note">
@@ -116,10 +125,13 @@ export const InvitePanel: React.FC<InvitePanelProps> = ({
               <div className="tunnel-actions">
                 <button
                   type="button"
-                  className="primary-btn"
+                  className="primary-btn inline-icon-btn"
                   onClick={() => handleCopyInvite(hostInfo.tunnelUrl!, '公网远程')}
                 >
-                  📋 一键复制微信群邀请口令
+                  {isFlat ? <FlatCopyIcon size={14} /> : null}
+                  <span>
+                    {isFlat ? '一键复制微信群邀请口令' : '📋 一键复制微信群邀请口令'}
+                  </span>
                 </button>
                 {isHost ? (
                   <button
@@ -152,7 +164,9 @@ export const InvitePanel: React.FC<InvitePanelProps> = ({
                   className="primary-btn"
                   onClick={() => onHostControl({ command: 'START_TUNNEL' })}
                 >
-                  🚀 一键开启 Cloudflare 公网穿透
+                  {isFlat
+                    ? '一键开启 Cloudflare 公网穿透'
+                    : '🚀 一键开启 Cloudflare 公网穿透'}
                 </button>
               ) : (
                 <p className="muted-text">请等待房主开启公网远程穿透链接</p>
@@ -162,13 +176,14 @@ export const InvitePanel: React.FC<InvitePanelProps> = ({
 
           {hostInfo.ipv6Urls.length > 0 ? (
             <div className="ipv6-fallback">
-              <span>⚡ 备选本机 IPv6 低延迟直连：</span>
+              <span>{isFlat ? '备选本机 IPv6 低延迟直连：' : '⚡ 备选本机 IPv6 低延迟直连：'}</span>
               <button
                 type="button"
-                className="chip-btn"
+                className="chip-btn inline-icon-btn"
                 onClick={() => handleCopyInvite(hostInfo.ipv6Urls[0], 'IPv6 直连')}
               >
-                复制 IPv6 链接
+                {isFlat ? <FlatCopyIcon size={13} /> : null}
+                <span>复制 IPv6 链接</span>
               </button>
             </div>
           ) : null}
